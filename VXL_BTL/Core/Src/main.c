@@ -31,6 +31,8 @@
 #include "dht20.h"
 #include "global.h"
 #include "fsm_automatic.h"
+#include "fsm_manual.h"
+#include "fsm_tuning.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -111,7 +113,6 @@ static const char    *traffic_color_str(TrafficColor_t color);
 static void           demo_task(void);
 #else
 static void           env_display_task(void);
-static void           mode_placeholder_task(void);
 #endif
 #endif
 /* USER CODE END PFP */
@@ -295,26 +296,6 @@ static void env_display_task(void)
     lcd_print_str("T:--.-C H:--.-% ");
   }
 }
-
-/* TODO: remove when fsm_manual and fsm_tuning are integrated */
-static void mode_placeholder_task(void)
-{
-  static uint8_t manual_drawn = 0U;
-
-  if (g_mode != MODE_AUTO) {
-    if (manual_drawn == 0U) {
-      lcd_set_cursor(0U, 0U);
-      lcd_print_str("MANUAL (TODO)   ");
-      manual_drawn = 1U;
-    }
-    if (isButtonPressed(0U) != 0U) {
-      g_mode       = MODE_AUTO;
-      manual_drawn = 0U;
-    }
-  } else {
-    manual_drawn = 0U;
-  }
-}
 #endif
 #endif
 /* USER CODE END 0 */
@@ -386,7 +367,7 @@ int main(void)
 
   setTimer(TIMER_TEST, 1000U);
 #else
-  uart_log("=== CO3009 VXL_BTL - Traffic Light (AUTO) ===\r\n");
+  uart_log("=== CO3009 VXL_BTL - Traffic Light System ===\r\n");
 
   SCH_Init();
   global_init();
@@ -396,14 +377,17 @@ int main(void)
   lcd_init();
   dht20_init();
   fsm_automatic_init();
+  fsm_manual_init();
+  fsm_tuning_init();
 
-  (void)SCH_Add_Task(timerRun,              0U,   1U); /* 10 ms software timer tick */
-  (void)SCH_Add_Task(button_read,           0U,   1U); /* 10 ms button scan & debounce */
-  (void)SCH_Add_Task(fsm_automatic_run,     1U,   1U); /* 10 ms automatic traffic FSM */
-  (void)SCH_Add_Task(mode_placeholder_task, 1U,   1U); /* 10 ms temporary mode placeholder */
-  (void)SCH_Add_Task(env_display_task,      5U,  50U); /* 500 ms LCD row 1 env display */
-  (void)SCH_Add_Task(lcd_update,            2U,   5U); /* 50 ms LCD dirty-row flush */
-  (void)SCH_Add_Task(dht20_task,           10U, 200U); /* 2 s DHT20 non-blocking read */
+  (void)SCH_Add_Task(timerRun,          0U,   1U); /* 10 ms software timer tick */
+  (void)SCH_Add_Task(button_read,       0U,   1U); /* 10 ms button scan & debounce */
+  (void)SCH_Add_Task(fsm_automatic_run, 1U,   1U); /* 10 ms automatic traffic FSM */
+  (void)SCH_Add_Task(fsm_manual_run,    1U,   1U); /* 10 ms manual traffic FSM */
+  (void)SCH_Add_Task(fsm_tuning_run,    1U,   1U); /* 10 ms timing tuning FSM */
+  (void)SCH_Add_Task(env_display_task,  5U,  50U); /* 500 ms LCD row 1 env display */
+  (void)SCH_Add_Task(lcd_update,        2U,   5U); /* 50 ms LCD dirty-row flush */
+  (void)SCH_Add_Task(dht20_task,       10U, 200U); /* 2 s DHT20 non-blocking read */
 #endif
 #endif
 
