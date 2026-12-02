@@ -66,9 +66,7 @@ static void tuning_enter(void)
     blink_on    = 1U;
     showing_msg = 0U;
 
-    (void)isButtonPressed(1U);
-    (void)isButtonPressed(2U);
-    (void)isButtonPressed(3U);
+    button_clear_events();
 
     traffic_set(TRAFFIC_ROAD_1, LIGHT_AMBER);
     traffic_set(TRAFFIC_ROAD_2, LIGHT_AMBER);
@@ -131,15 +129,7 @@ void fsm_tuning_run(void)
         return;
     }
 
-    tuning_blink_update();
-
-    if ((showing_msg != 0U) && (isTimerExpired(TIMER_LCD) != 0U)) {
-        showing_msg = 0U;
-        stopTimer(TIMER_LCD);
-        tuning_draw();
-    }
-
-    /* BTN_1: exit to AUTO (unsaved tmp_* are discarded) */
+    /* BTN_1: exit to AUTO immediately (unsaved tmp_* are discarded) */
     if (isButtonPressed(0U) != 0U) {
         stopTimer(TIMER_BLINK);
         stopTimer(TIMER_LCD);
@@ -149,8 +139,17 @@ void fsm_tuning_run(void)
         return;
     }
 
+    tuning_blink_update();
+
+    if ((showing_msg != 0U) && (isTimerExpired(TIMER_LCD) != 0U)) {
+        showing_msg = 0U;
+        stopTimer(TIMER_LCD);
+        tuning_draw();
+    }
+
     /* BTN_2: cycle RED -> GREEN -> AMBER */
     if (isButtonPressed(1U) != 0U) {
+        (void)isButtonLongPressed(2U);
         if (state == TUNE_RED) {
             state = TUNE_GREEN;
         } else if (state == TUNE_GREEN) {

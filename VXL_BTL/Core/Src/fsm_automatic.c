@@ -105,6 +105,10 @@ static void auto_enter(AutoState_t s)
             break;
     }
 
+    if (duration_s < TIME_MIN_S) {
+        duration_s = TIME_MIN_S;
+    }
+
     (void)traffic_set_pair(c1, c2);
     setTimer(TIMER_TRAFFIC, (uint32_t)duration_s * 1000U);
     setTimer(TIMER_COUNTDOWN, 1000U);
@@ -130,6 +134,7 @@ void fsm_automatic_run(void)
 
     if ((last_mode != MODE_AUTO) || (state == AUTO_INIT)) {
         last_mode = MODE_AUTO;
+        button_clear_events();
         auto_enter(AUTO_RED1_GREEN2);
         return;
     }

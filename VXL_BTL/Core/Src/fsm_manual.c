@@ -91,13 +91,17 @@ static void manual_enter(ManualState_t s)
 static void manual_enter_safe_from_current(void)
 {
     TrafficColor_t r1 = traffic_get(TRAFFIC_ROAD_1);
+    TrafficColor_t r2 = traffic_get(TRAFFIC_ROAD_2);
 
-    /* Clear any pending button presses from the previous mode */
-    (void)isButtonPressed(1U);
-    (void)isButtonPressed(2U);
-    (void)isButtonPressed(3U);
+    /* Clear any pending short/long button events from the previous mode */
+    button_clear_events();
 
-    if ((r1 == LIGHT_GREEN) || (r1 == LIGHT_AMBER)) {
+    /* Preserve forward progression (never revert AMBER backwards to GREEN) */
+    if (r1 == LIGHT_AMBER) {
+        manual_enter(MAN_AMBER1_RED2);
+    } else if (r2 == LIGHT_AMBER) {
+        manual_enter(MAN_RED1_AMBER2);
+    } else if (r1 == LIGHT_GREEN) {
         manual_enter(MAN_GREEN1_RED2);
     } else {
         manual_enter(MAN_RED1_GREEN2);
