@@ -1,0 +1,19 @@
+# STM32CubeIDE build artifacts
+Debug/
+Release/
+*.o
+*.d
+*.elf
+*.map
+*.su
+*.bin
+*.hex
+*.list
+.metadata/
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+*.swp
+
