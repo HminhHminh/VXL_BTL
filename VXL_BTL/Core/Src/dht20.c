@@ -101,6 +101,17 @@ static void dht20_read_result(void)
 
 /* Public API ----------------------------------------------------------------*/
 
+/* Reset calibration register per Aosong DHT20 datasheet Section 7.4 */
+static void dht20_reset_reg(uint8_t reg)
+{
+    uint8_t cmd[3] = { reg, 0x00U, 0x00U };
+    (void)HAL_I2C_Master_Transmit(&hi2c1,
+                                  DHT20_HAL_ADDR,
+                                  cmd,
+                                  (uint16_t)sizeof(cmd),
+                                  DHT20_I2C_TIMEOUT_MS);
+}
+
 void dht20_init(void)
 {
     uint8_t status = 0U;
@@ -110,17 +121,16 @@ void dht20_init(void)
     data_valid      = 0U;
     meas_pending    = 0U;
 
-    /* Single read of status byte (I2C read address 0x71 = (0x38 << 1) | 1); no delay */
+    /* Read status byte (0x71 = (0x38 << 1) | 1); re-init registers if uncalibrated */
     if (HAL_I2C_Master_Receive(&hi2c1,
                                DHT20_HAL_ADDR,
                                &status,
                                1U,
                                DHT20_I2C_TIMEOUT_MS) == HAL_OK) {
         if ((status & DHT20_STATUS_CAL_MASK) != DHT20_STATUS_CAL_MASK) {
-            /*
-             * Sensor needs register re-init (0x1B, 0x1C, 0x1E per DHT20 datasheet).
-             * Not implemented here to keep init non-blocking.
-             */
+            dht20_reset_reg(0x1BU);
+            dht20_reset_reg(0x1CU);
+            dht20_reset_reg(0x1EU);
         }
     }
 }

@@ -19,7 +19,7 @@ extern "C" {
 #define TRAFFIC_ROAD_1  1U
 #define TRAFFIC_ROAD_2  2U
 
-/* Signal codes: bit1 = signal A, bit0 = signal B.  TODO: verify on board (Phase 0, table 3.2) */
+/* Signal codes: bit1 = signal A, bit0 = signal B (announcement.pdf Section 3.2) */
 #define TL_CODE_OFF     0x0U  /* A=0 B=0 */
 #define TL_CODE_GREEN   0x1U  /* A=0 B=1 */
 #define TL_CODE_RED     0x2U  /* A=1 B=0 */

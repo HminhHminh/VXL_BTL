@@ -362,8 +362,8 @@ int main(void)
   (void)SCH_Add_Task(timerRun,    0U,   1U); /* 10 ms software timer tick */
   (void)SCH_Add_Task(button_read, 0U,   1U); /* 10 ms button scan & debounce */
   (void)SCH_Add_Task(demo_task,   1U,   1U); /* 10 ms Phase 2 smoke test */
-  (void)SCH_Add_Task(lcd_update,  2U,   5U); /* 50 ms LCD dirty-row flush */
-  (void)SCH_Add_Task(dht20_task, 10U, 200U); /* 2 s DHT20 non-blocking read */
+  (void)SCH_Add_Task(lcd_update,  2U,   3U); /* 30 ms LCD half-row flush */
+  (void)SCH_Add_Task(dht20_task, 15U, 200U); /* 2 s DHT20 non-blocking read */
 
   setTimer(TIMER_TEST, 1000U);
 #else
@@ -386,8 +386,8 @@ int main(void)
   (void)SCH_Add_Task(fsm_manual_run,    1U,   1U); /* 10 ms manual traffic FSM */
   (void)SCH_Add_Task(fsm_tuning_run,    1U,   1U); /* 10 ms timing tuning FSM */
   (void)SCH_Add_Task(env_display_task,  5U,  50U); /* 500 ms LCD row 1 env display */
-  (void)SCH_Add_Task(lcd_update,        2U,   5U); /* 50 ms LCD dirty-row flush */
-  (void)SCH_Add_Task(dht20_task,       10U, 200U); /* 2 s DHT20 non-blocking read */
+  (void)SCH_Add_Task(lcd_update,        2U,   3U); /* 30 ms LCD half-row flush */
+  (void)SCH_Add_Task(dht20_task,       15U, 200U); /* 2 s DHT20 non-blocking read */
 #endif
 #endif
 
@@ -606,7 +606,7 @@ static void MX_GPIO_Init(void)
   /*Configure GPIO pin : BTN_3_Pin */
   GPIO_InitStruct.Pin = BTN_3_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
-  GPIO_InitStruct.Pull = GPIO_NOPULL;
+  GPIO_InitStruct.Pull = GPIO_PULLUP;
   HAL_GPIO_Init(BTN_3_GPIO_Port, &GPIO_InitStruct);
 
   /*Configure GPIO pin : LED_PC9_Pin */
@@ -619,17 +619,17 @@ static void MX_GPIO_Init(void)
   /*Configure GPIO pins : BTN_1_Pin BTN_2_Pin */
   GPIO_InitStruct.Pin = BTN_1_Pin|BTN_2_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
-  GPIO_InitStruct.Pull = GPIO_NOPULL;
+  GPIO_InitStruct.Pull = GPIO_PULLUP;
   HAL_GPIO_Init(GPIOA, &GPIO_InitStruct);
 
   /*Configure GPIO pin : BTN_4_Pin */
   GPIO_InitStruct.Pin = BTN_4_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
-  GPIO_InitStruct.Pull = GPIO_NOPULL;
+  GPIO_InitStruct.Pull = GPIO_PULLUP;
   HAL_GPIO_Init(BTN_4_GPIO_Port, &GPIO_InitStruct);
 
   /* EXTI interrupt init*/
-  HAL_NVIC_SetPriority(EXTI15_10_IRQn, 0, 0);
+  HAL_NVIC_SetPriority(EXTI15_10_IRQn, 3, 0);
   HAL_NVIC_EnableIRQ(EXTI15_10_IRQn);
 
 /* USER CODE BEGIN MX_GPIO_Init_2 */

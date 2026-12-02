@@ -17,7 +17,7 @@ extern "C" {
 #endif
 
 /* Hardware-dependent Configuration ------------------------------------------*/
-#define DHT20_I2C_ADDR          0x38U   /* 7-bit address. TODO: verify on board (Phase 0, I2C scan) */
+#define DHT20_I2C_ADDR          0x38U   /* Fixed 7-bit I2C address per Aosong DHT20 datasheet */
 #define DHT20_MEASURE_MS        100U    /* wait between trigger and read (datasheet >= 80 ms) */
 #define DHT20_I2C_TIMEOUT_MS    10U
 
