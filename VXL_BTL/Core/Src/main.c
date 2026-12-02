@@ -29,6 +29,8 @@
 #include "traffic_light.h"
 #include "lcd.h"
 #include "dht20.h"
+#include "global.h"
+#include "fsm_automatic.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -39,6 +41,7 @@
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
 #define SCH_SELF_TEST 0
+#define MODULE_DEMO   0
 
 #if SCH_SELF_TEST
 typedef struct {
@@ -78,7 +81,9 @@ volatile uint32_t g_tick_10ms = 0U;
 volatile SchTestStats_t sch_stats       = {0};
 static   uint32_t       g_temp_task_id  = SCH_NO_TASK_ID;
 #else
+#if MODULE_DEMO
 static   uint16_t       demo_counter    = 0U;
+#endif
 #endif
 /* USER CODE END PV */
 
@@ -99,10 +104,15 @@ static void task_oneshot_mid(void);
 static void task_oneshot_3s(void);
 static void task_oneshot_tail(void);
 #else
+static void           lcd_print_x10(int16_t val_x10);
+#if MODULE_DEMO
 static TrafficColor_t next_traffic_color(TrafficColor_t color);
 static const char    *traffic_color_str(TrafficColor_t color);
-static void           lcd_print_x10(int16_t val_x10);
 static void           demo_task(void);
+#else
+static void           env_display_task(void);
+static void           mode_placeholder_task(void);
+#endif
 #endif
 /* USER CODE END PFP */
 
@@ -188,6 +198,19 @@ static void task_oneshot_tail(void)
   uart_log(buf);
 }
 #else
+static void lcd_print_x10(int16_t val_x10)
+{
+  int32_t v = (int32_t)val_x10;
+  if (v < 0) {
+    lcd_print_str("-");
+    v = -v;
+  }
+  lcd_print_int(v / 10);
+  lcd_print_str(".");
+  lcd_print_int(v % 10);
+}
+
+#if MODULE_DEMO
 static TrafficColor_t next_traffic_color(TrafficColor_t color)
 {
   switch (color) {
@@ -208,18 +231,6 @@ static const char *traffic_color_str(TrafficColor_t color)
     case LIGHT_OFF:
     default:          return "O";
   }
-}
-
-static void lcd_print_x10(int16_t val_x10)
-{
-  int32_t v = (int32_t)val_x10;
-  if (v < 0) {
-    lcd_print_str("-");
-    v = -v;
-  }
-  lcd_print_int(v / 10);
-  lcd_print_str(".");
-  lcd_print_int(v % 10);
 }
 
 static void demo_task(void)
@@ -270,6 +281,41 @@ static void demo_task(void)
     lcd_print_int((int32_t)demo_counter);
   }
 }
+#else
+static void env_display_task(void)
+{
+  lcd_set_cursor(1U, 0U);
+  if (dht20_is_valid() != 0U) {
+    lcd_print_str("T:");
+    lcd_print_x10(dht20_get_temperature_x10());
+    lcd_print_str("C H:");
+    lcd_print_x10(dht20_get_humidity_x10());
+    lcd_print_str("%    ");
+  } else {
+    lcd_print_str("T:--.-C H:--.-% ");
+  }
+}
+
+/* TODO: remove when fsm_manual and fsm_tuning are integrated */
+static void mode_placeholder_task(void)
+{
+  static uint8_t manual_drawn = 0U;
+
+  if (g_mode != MODE_AUTO) {
+    if (manual_drawn == 0U) {
+      lcd_set_cursor(0U, 0U);
+      lcd_print_str("MANUAL (TODO)   ");
+      manual_drawn = 1U;
+    }
+    if (isButtonPressed(0U) != 0U) {
+      g_mode       = MODE_AUTO;
+      manual_drawn = 0U;
+    }
+  } else {
+    manual_drawn = 0U;
+  }
+}
+#endif
 #endif
 /* USER CODE END 0 */
 
@@ -322,6 +368,7 @@ int main(void)
 
   sch_stats.active_tasks = SCH_Get_Task_Count();
 #else
+#if MODULE_DEMO
   uart_log("\r\n=== CO3009 VXL_BTL - Phase 2: Supporting Modules Demo ===\r\n");
 
   SCH_Init();
@@ -338,6 +385,26 @@ int main(void)
   (void)SCH_Add_Task(dht20_task, 10U, 200U); /* 2 s DHT20 non-blocking read */
 
   setTimer(TIMER_TEST, 1000U);
+#else
+  uart_log("=== CO3009 VXL_BTL - Traffic Light (AUTO) ===\r\n");
+
+  SCH_Init();
+  global_init();
+  software_timer_init();
+  button_init();
+  traffic_init();
+  lcd_init();
+  dht20_init();
+  fsm_automatic_init();
+
+  (void)SCH_Add_Task(timerRun,              0U,   1U); /* 10 ms software timer tick */
+  (void)SCH_Add_Task(button_read,           0U,   1U); /* 10 ms button scan & debounce */
+  (void)SCH_Add_Task(fsm_automatic_run,     1U,   1U); /* 10 ms automatic traffic FSM */
+  (void)SCH_Add_Task(mode_placeholder_task, 1U,   1U); /* 10 ms temporary mode placeholder */
+  (void)SCH_Add_Task(env_display_task,      5U,  50U); /* 500 ms LCD row 1 env display */
+  (void)SCH_Add_Task(lcd_update,            2U,   5U); /* 50 ms LCD dirty-row flush */
+  (void)SCH_Add_Task(dht20_task,           10U, 200U); /* 2 s DHT20 non-blocking read */
+#endif
 #endif
 
   /* Start 10 ms scheduler tick on TIM2 */
