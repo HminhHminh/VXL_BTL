@@ -24,10 +24,28 @@
 #include <stdio.h>
 #include <string.h>
 #include "scheduler.h"
+#include "software_timer.h"
+#include "button.h"
+#include "traffic_light.h"
+#include "lcd.h"
+#include "dht20.h"
+#include "global.h"
+#include "fsm_automatic.h"
+#include "fsm_manual.h"
+#include "fsm_tuning.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
 /* USER CODE BEGIN PTD */
+
+/* USER CODE END PTD */
+
+/* Private define ------------------------------------------------------------*/
+/* USER CODE BEGIN PD */
+#define SCH_SELF_TEST 0
+#define MODULE_DEMO   0
+
+#if SCH_SELF_TEST
 typedef struct {
   uint32_t pa5_runs;
   uint32_t pc9_runs;
@@ -43,11 +61,7 @@ typedef struct {
   uint8_t  delete_result;
   uint8_t  active_tasks;
 } SchTestStats_t;
-/* USER CODE END PTD */
-
-/* Private define ------------------------------------------------------------*/
-/* USER CODE BEGIN PD */
-
+#endif
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -63,10 +77,16 @@ TIM_HandleTypeDef htim2;
 UART_HandleTypeDef huart2;
 
 /* USER CODE BEGIN PV */
+volatile uint32_t g_tick_10ms = 0U;
+#if SCH_SELF_TEST
 /* Inspect in STM32CubeIDE Live Expressions during Step 4 verification: */
 volatile SchTestStats_t sch_stats       = {0};
-volatile uint32_t       g_tick_10ms     = 0U;
 static   uint32_t       g_temp_task_id  = SCH_NO_TASK_ID;
+#else
+#if MODULE_DEMO
+static   uint16_t       demo_counter    = 0U;
+#endif
+#endif
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -77,6 +97,7 @@ static void MX_TIM2_Init(void);
 static void MX_USART2_UART_Init(void);
 /* USER CODE BEGIN PFP */
 static void uart_log(const char *msg);
+#if SCH_SELF_TEST
 static void task_toggle_pa5(void);
 static void task_toggle_pc9(void);
 static void task_temp_periodic(void);
@@ -84,6 +105,16 @@ static void task_oneshot_head(void);
 static void task_oneshot_mid(void);
 static void task_oneshot_3s(void);
 static void task_oneshot_tail(void);
+#else
+static void           lcd_print_x10(int16_t val_x10);
+#if MODULE_DEMO
+static TrafficColor_t next_traffic_color(TrafficColor_t color);
+static const char    *traffic_color_str(TrafficColor_t color);
+static void           demo_task(void);
+#else
+static void           env_display_task(void);
+#endif
+#endif
 /* USER CODE END PFP */
 
 /* Private user code ---------------------------------------------------------*/
@@ -93,6 +124,7 @@ static void uart_log(const char *msg)
   HAL_UART_Transmit(&huart2, (const uint8_t *)msg, (uint16_t)strlen(msg), 20);
 }
 
+#if SCH_SELF_TEST
 static void task_toggle_pa5(void)
 {
   HAL_GPIO_TogglePin(LD2_GPIO_Port, LD2_Pin);
@@ -166,6 +198,106 @@ static void task_oneshot_tail(void)
            sch_stats.active_tasks);
   uart_log(buf);
 }
+#else
+static void lcd_print_x10(int16_t val_x10)
+{
+  int32_t v = (int32_t)val_x10;
+  if (v < 0) {
+    lcd_print_str("-");
+    v = -v;
+  }
+  lcd_print_int(v / 10);
+  lcd_print_str(".");
+  lcd_print_int(v % 10);
+}
+
+#if MODULE_DEMO
+static TrafficColor_t next_traffic_color(TrafficColor_t color)
+{
+  switch (color) {
+    case LIGHT_OFF:   return LIGHT_RED;
+    case LIGHT_RED:   return LIGHT_AMBER;
+    case LIGHT_AMBER: return LIGHT_GREEN;
+    case LIGHT_GREEN: return LIGHT_OFF;
+    default:          return LIGHT_OFF;
+  }
+}
+
+static const char *traffic_color_str(TrafficColor_t color)
+{
+  switch (color) {
+    case LIGHT_RED:   return "R";
+    case LIGHT_AMBER: return "A";
+    case LIGHT_GREEN: return "G";
+    case LIGHT_OFF:
+    default:          return "O";
+  }
+}
+
+static void demo_task(void)
+{
+  if (isButtonPressed(0U) != 0U) {
+    HAL_GPIO_TogglePin(LD2_GPIO_Port, LD2_Pin);
+  }
+
+  if (isButtonPressed(1U) != 0U) {
+    TrafficColor_t next1 = next_traffic_color(traffic_get(TRAFFIC_ROAD_1));
+    uint8_t ok = traffic_set_pair(next1, traffic_get(TRAFFIC_ROAD_2));
+    HAL_GPIO_WritePin(LED_PC9_GPIO_Port, LED_PC9_Pin,
+                      (ok != 0U) ? GPIO_PIN_RESET : GPIO_PIN_SET);
+  }
+
+  if (isButtonPressed(2U) != 0U) {
+    TrafficColor_t next2 = next_traffic_color(traffic_get(TRAFFIC_ROAD_2));
+    uint8_t ok = traffic_set_pair(traffic_get(TRAFFIC_ROAD_1), next2);
+    HAL_GPIO_WritePin(LED_PC9_GPIO_Port, LED_PC9_Pin,
+                      (ok != 0U) ? GPIO_PIN_RESET : GPIO_PIN_SET);
+  }
+
+  if (isButtonLongPressed(3U) != 0U) {
+    demo_counter++;
+  }
+
+  if (isTimerExpired(TIMER_TEST) != 0U) {
+    setTimer(TIMER_TEST, 1000U);
+
+    lcd_clear();
+    lcd_set_cursor(0U, 0U);
+    if (dht20_is_valid() != 0U) {
+      lcd_print_str("T:");
+      lcd_print_x10(dht20_get_temperature_x10());
+      lcd_print_str("C H:");
+      lcd_print_x10(dht20_get_humidity_x10());
+      lcd_print_str("%");
+    } else {
+      lcd_print_str("T:--.- H:--.-");
+    }
+
+    lcd_set_cursor(1U, 0U);
+    lcd_print_str("R1:");
+    lcd_print_str(traffic_color_str(traffic_get(TRAFFIC_ROAD_1)));
+    lcd_print_str(" R2:");
+    lcd_print_str(traffic_color_str(traffic_get(TRAFFIC_ROAD_2)));
+    lcd_print_str(" N:");
+    lcd_print_int((int32_t)demo_counter);
+  }
+}
+#else
+static void env_display_task(void)
+{
+  lcd_set_cursor(1U, 0U);
+  if (dht20_is_valid() != 0U) {
+    lcd_print_str("T:");
+    lcd_print_x10(dht20_get_temperature_x10());
+    lcd_print_str("C H:");
+    lcd_print_x10(dht20_get_humidity_x10());
+    lcd_print_str("%    ");
+  } else {
+    lcd_print_str("T:--.-C H:--.-% ");
+  }
+}
+#endif
+#endif
 /* USER CODE END 0 */
 
 /**
@@ -201,6 +333,7 @@ int main(void)
   MX_TIM2_Init();
   MX_USART2_UART_Init();
   /* USER CODE BEGIN 2 */
+#if SCH_SELF_TEST
   uart_log("\r\n=== CO3009 VXL_BTL - Phase 1: O(1) Scheduler Test ===\r\n");
 
   SCH_Init();
@@ -215,6 +348,48 @@ int main(void)
   (void)SCH_Add_Task(task_toggle_pc9,     0U, 100U); /* Chained at 0, 1000 ms period */
 
   sch_stats.active_tasks = SCH_Get_Task_Count();
+#else
+#if MODULE_DEMO
+  uart_log("\r\n=== CO3009 VXL_BTL - Phase 2: Supporting Modules Demo ===\r\n");
+
+  SCH_Init();
+  software_timer_init();
+  button_init();
+  traffic_init();
+  lcd_init();
+  dht20_init();
+
+  (void)SCH_Add_Task(timerRun,    0U,   1U); /* 10 ms software timer tick */
+  (void)SCH_Add_Task(button_read, 0U,   1U); /* 10 ms button scan & debounce */
+  (void)SCH_Add_Task(demo_task,   1U,   1U); /* 10 ms Phase 2 smoke test */
+  (void)SCH_Add_Task(lcd_update,  2U,   5U); /* 50 ms LCD dirty-row flush */
+  (void)SCH_Add_Task(dht20_task, 10U, 200U); /* 2 s DHT20 non-blocking read */
+
+  setTimer(TIMER_TEST, 1000U);
+#else
+  uart_log("=== CO3009 VXL_BTL - Traffic Light System ===\r\n");
+
+  SCH_Init();
+  global_init();
+  software_timer_init();
+  button_init();
+  traffic_init();
+  lcd_init();
+  dht20_init();
+  fsm_automatic_init();
+  fsm_manual_init();
+  fsm_tuning_init();
+
+  (void)SCH_Add_Task(timerRun,          0U,   1U); /* 10 ms software timer tick */
+  (void)SCH_Add_Task(button_read,       0U,   1U); /* 10 ms button scan & debounce */
+  (void)SCH_Add_Task(fsm_automatic_run, 1U,   1U); /* 10 ms automatic traffic FSM */
+  (void)SCH_Add_Task(fsm_manual_run,    1U,   1U); /* 10 ms manual traffic FSM */
+  (void)SCH_Add_Task(fsm_tuning_run,    1U,   1U); /* 10 ms timing tuning FSM */
+  (void)SCH_Add_Task(env_display_task,  5U,  50U); /* 500 ms LCD row 1 env display */
+  (void)SCH_Add_Task(lcd_update,        2U,   5U); /* 50 ms LCD dirty-row flush */
+  (void)SCH_Add_Task(dht20_task,       10U, 200U); /* 2 s DHT20 non-blocking read */
+#endif
+#endif
 
   /* Start 10 ms scheduler tick on TIM2 */
   HAL_TIM_Base_Start_IT(&htim2);

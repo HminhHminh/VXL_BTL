@@ -64,5 +64,10 @@ VXL_BTL/
 3. Connect the XNUCLEO-F103RB via USB and flash via **Run → Run** (`Ctrl+F11`).
 
 ## Operation Guide
-*(To be completed after FSM implementation.)*
+- **`BTN_1` (`PA8`):** Switch operating mode (`AUTO` → `MANUAL` → `TUNING` → `AUTO`).
+- **`BTN_2` (`PA9`):**
+  - In `MANUAL`: Advance to the next safe traffic phase (passes through 2 s Amber before switching Green to the other road).
+  - In `TUNING`: Cycle light duration to edit (`RED` → `GRN` → `AMB`).
+- **`BTN_3` (`PC7`):** In `TUNING`, increment the selected duration (`+1 s`, wraps `99` → `1`; hold ≥ 1 s for fast repeat).
+- **`BTN_4` (`PB6`):** In `TUNING`, confirm & validate (`time_red == time_green + time_amber`). Displays `TUN SAVED!` if valid, or `ERR: R!=G+A` if invalid (keeps previous durations).
 
