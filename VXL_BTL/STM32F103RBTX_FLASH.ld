@@ -86,6 +86,7 @@ SECTIONS
     . = ALIGN(4);
   } >FLASH
 
+  /* Note: "(READONLY)" omitted intentionally to preserve compatibility with GCC <= 10 toolchains */
   .ARM.extab :
   {
     . = ALIGN(4);
