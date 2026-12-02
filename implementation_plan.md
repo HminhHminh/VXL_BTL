@@ -72,9 +72,9 @@ Core/
 ## 3. Execution Phases
 
 ### Phase 0: Repository, CubeIDE Setup & Hardware Bring-Up (Steps 1–3)
-- [ ] **Git setup:** Create GitHub repo, add members, add `.gitignore` (`Debug/`, `Release/`, `*.o`, `*.d`, `*.elf`, `*.map`, `*.su`, `.metadata/`) and initial `README.md`. Create `dev` branch and feature branches (`feature/<module>`).
-- [ ] **CubeIDE project:** Configure `NUCLEO-F103RB`, `SYS → Debug = Serial Wire`, GPIOs (`D3–D10`), `I2C1` (`PB8/PB9`), and `TIM2` (10 ms). Verify clean build and commit base project.
-- [ ] **Hardware tests (temporary in `main.c`):**
+- [x] **Git setup:** Create GitHub repo, add members, add `.gitignore` (`Debug/`, `Release/`, `*.o`, `*.d`, `*.elf`, `*.map`, `*.su`, `.metadata/`) and initial `README.md`. Create `dev` branch and feature branches (`feature/<module>`).
+- [x] **CubeIDE project:** Configure `NUCLEO-F103RB`, `SYS → Debug = Serial Wire`, GPIOs (`D3–D10` with internal pull-ups on `BTN_1..BTN_4`), `I2C1` (`PB8/PB9`), and `TIM2` (10 ms). Verify clean build and commit base project.
+- [ ] **Hardware tests (verify on physical board before demo):**
   1. Blink `PA5` every 500 ms and re-flash at least twice to confirm SWD stability.
   2. Cycle `(0,0)`, `(0,1)`, `(1,0)`, `(1,1)` on `TL1` and `TL2` (2 s each) and record the exact truth table (`RED`, `AMBER`, `GREEN`, `OFF`).
   3. Read `BTN_1..BTN_4` and `PC13` onto `PA5` to record active-low (`GPIO_PIN_RESET`) vs. active-high pressed logic.
@@ -153,7 +153,7 @@ Each module gets its own `.h/.c` pair and a small scheduler-driven smoke test:
 | Transition | Lights Immediately After | Timers & State Reset | LCD Display |
 | :--- | :--- | :--- | :--- |
 | **Power-On → `AUTO`** | `RED1 + GREEN2` | Init `TIMER_TRAFFIC = time_green`, reset countdowns | Mode `AUTO`, R1/R2 countdowns + Temp/Hum |
-| **`AUTO` → `MANUAL`** | Safe paired state: if coming from `GREEN1/AMBER1`, start at `MAN_GREEN1_RED2` (or `MAN_RED1_GREEN2`); **never** both Green | Cancel/ignore `TIMER_TRAFFIC`, clear pending button flags | Mode `MANUAL`, active road state + Temp/Hum |
+| **`AUTO` → `MANUAL`** | Forward-safe paired state: if `A1` → `MAN_AMBER1_RED2` (2 s); if `A2` → `MAN_RED1_AMBER2` (2 s); if `G1` → `MAN_GREEN1_RED2`; else `MAN_RED1_GREEN2` (**never** both Green, **never** reverts Amber → Green) | Stop `TIMER_TRAFFIC` & `TIMER_COUNTDOWN` (or arm 2 s Amber clearance), `button_clear_events()` | Mode `MAN`, active road colors + Temp/Hum |
 | **`MANUAL` → `TUNING`** | Both roads **blinking AMBER** (at 2 Hz) or **all RED** (safe maintenance state) | Start `TIMER_BLINK = 250 ms`; load `tmp_* = time_*`; select `TUNE_RED` | Mode `TUNING`, selected color & `tmp` value |
 | **`TUNING` → `AUTO`** | `AUTO_RED1_GREEN2` (`RED1 + GREEN2`) | Reset `TIMER_TRAFFIC = time_green`, reload countdowns from committed `time_*` | Mode `AUTO`, countdowns + Temp/Hum |
 
@@ -172,10 +172,10 @@ Each module gets its own `.h/.c` pair and a small scheduler-driven smoke test:
   - Entering invalid durations in `TUNING` (e.g., `Red != Green + Amber`, boundary `0 s` / `99 s`) and cancelling vs. confirming.
   - Unplugging/re-reading DHT20 without hanging the traffic lights.
   - Continuous stability run (≥ 15–30 minutes) checking zero drift, zero task-table overflow, and steady LCD updates.
-- [ ] **Code Audit:**
+- [x] **Code Audit:**
   - `grep` all `fsm_*.c` files to confirm **0 `HAL_` calls**.
   - `grep` entire `Core/Src/` (post-init) to confirm **0 `HAL_Delay` calls**.
-  - Verify consistent naming (`<module>_<action>()`) and clean commit history from all group members.
+  - Verify consistent naming (`<module>_<action>()`) and zero warnings under `-Wall -Wextra -Wconversion`.
 - [ ] **Documentation & Submission:**
   - Complete `README.md` (overview, folder structure, CubeIDE build/flash steps, button operation guide).
   - Write report using `Template_Report_BTL_CO3009.docx` (remove grey guidance paragraphs, include pin mapping table, scheduler Array vs. Linked List justification, FSM diagrams, test results, and GitHub link + commit hash on cover page).
