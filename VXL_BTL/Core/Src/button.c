@@ -23,6 +23,7 @@ typedef struct {
     uint8_t       long_triggered;
     uint8_t       pressed_flag;
     uint8_t       long_flag;
+    uint8_t       short_release_flag;
 } ButtonState_t;
 
 /* Pin mapping (index 0..3 -> BTN_1..BTN_4) ----------------------------------*/
@@ -57,6 +58,7 @@ void button_init(void)
         btn_state[i].long_triggered = 0U;
         btn_state[i].pressed_flag   = 0U;
         btn_state[i].long_flag      = 0U;
+        btn_state[i].short_release_flag = 0U;
     }
 }
 
@@ -70,6 +72,11 @@ void button_read(void)
         if ((btn_state[i].reg0 == btn_state[i].reg1) &&
             (btn_state[i].reg1 == btn_state[i].reg2)) {
             if (btn_state[i].stable != btn_state[i].reg2) {
+                /* Released before the long-press threshold -> short tap */
+                if ((btn_state[i].stable == BUTTON_PRESSED_LEVEL) &&
+                    (btn_state[i].long_triggered == 0U)) {
+                    btn_state[i].short_release_flag = 1U;
+                }
                 btn_state[i].stable         = btn_state[i].reg2;
                 btn_state[i].hold_ticks     = 0U;
                 btn_state[i].long_triggered = 0U;
@@ -100,9 +107,24 @@ void button_read(void)
 void button_clear_events(void)
 {
     for (uint8_t i = 0U; i < BUTTON_COUNT; i++) {
-        btn_state[i].pressed_flag = 0U;
-        btn_state[i].long_flag    = 0U;
+        btn_state[i].pressed_flag       = 0U;
+        btn_state[i].long_flag          = 0U;
+        btn_state[i].short_release_flag = 0U;
     }
+}
+
+uint8_t isButtonShortReleased(uint8_t idx)
+{
+    if (idx >= BUTTON_COUNT) {
+        return 0U;
+    }
+
+    if (btn_state[idx].short_release_flag != 0U) {
+        btn_state[idx].short_release_flag = 0U;
+        return 1U;
+    }
+
+    return 0U;
 }
 
 uint8_t isButtonPressed(uint8_t idx)

@@ -30,6 +30,7 @@ void    button_read(void);                /* scheduler task, period 10 ms */
 void    button_clear_events(void);        /* clear pending short/long flags on all buttons */
 uint8_t isButtonPressed(uint8_t idx);     /* 1 once per press (self-clearing) */
 uint8_t isButtonLongPressed(uint8_t idx); /* 1 once after held 1 s, then once every 200 ms while held (self-clearing) */
+uint8_t isButtonShortReleased(uint8_t idx); /* 1 once when released before the long-press threshold (self-clearing) */
 uint8_t isButtonHeld(uint8_t idx);        /* 1 while debounced state is pressed (not clearing) */
 
 #ifdef __cplusplus
