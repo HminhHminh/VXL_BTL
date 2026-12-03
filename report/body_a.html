@@ -1,0 +1,273 @@
+<h1 class="sec" id="s1"><span class="no">1</span>Introduction</h1>
+
+<h2 id="s1-1"><span class="no">1.1</span>Objectives</h2>
+<p>This project designs and implements a two-road intersection traffic light controller on the XNUCLEO-F103RB (<code>STM32F103RB</code>) development board with a GROVE expansion shield, developed with the STM32 HAL in STM32CubeIDE 1.7 (<code>arm-none-eabi-gcc</code> 9). The firmware supports three user-selectable operating modes&mdash;Automatic, Manual, and Timing Tuning&mdash;together with periodic ambient temperature and humidity monitoring from a DHT20 sensor rendered on a 16&times;2 I2C LCD. All periodic and delayed activities are coordinated by a custom O(1) cooperative delta-queue task scheduler driven by a 10&nbsp;ms hardware timer tick, enforcing strict intersection safety invariants and non-blocking runtime execution.</p>
+
+<h2 id="s1-2"><span class="no">1.2</span>System Requirements</h2>
+<p>Table&nbsp;1 maps each functional and architectural requirement of the project to the firmware modules that implement it.</p>
+
+{{table(
+  ["Requirement", "Functional Specification", "Implementing Modules"],
+  [
+    ["Automatic mode",
+     "Alternating Red&ndash;Green&ndash;Amber cycle on two roads using configurable durations (<code>time_red_s</code>, <code>time_green_s</code>, <code>time_amber_s</code>), with per-road 1&nbsp;s countdowns on LCD row&nbsp;1.",
+     "<code>fsm_automatic.c/.h</code>, <code>global.c/.h</code>, <code>traffic_light.c/.h</code>, <code>software_timer.c/.h</code>, <code>lcd.c/.h</code>"],
+    ["Manual mode",
+     "Push-button phase switching via <code>BTN_2</code> with a mandatory 2&nbsp;s Amber clearance before granting Green to the opposing road, continuing safely from the live light state on entry.",
+     "<code>fsm_manual.c/.h</code>, <code>traffic_light.c/.h</code>, <code>button.c/.h</code>, <code>software_timer.c/.h</code>, <code>lcd.c/.h</code>"],
+    ["Timing tuning mode",
+     "Adjust Red, Green, and Amber durations (1&ndash;99&nbsp;s) using <code>BTN_2</code>/<code>BTN_3</code>/<code>BTN_4</code> while blinking Amber at 2&nbsp;Hz on both roads; validate <code>RED = GREEN + AMBER</code> before saving.",
+     "<code>fsm_tuning.c/.h</code>, <code>global.c/.h</code>, <code>button.c/.h</code>, <code>traffic_light.c/.h</code>, <code>software_timer.c/.h</code>, <code>lcd.c/.h</code>"],
+    ["Environment display",
+     "Non-blocking I2C readout of temperature and relative humidity from the DHT20 every 2&nbsp;s, displayed on LCD row&nbsp;2 every 500&nbsp;ms (or placeholders when invalid).",
+     "<code>dht20.c/.h</code>, <code>lcd.c/.h</code>, <code>main.c</code> (<code>env_display_task</code>)"],
+    ["O(1) scheduler &amp; one-shot tasks",
+     "Cooperative delta-queue scheduler ticked every 10&nbsp;ms by <code>TIM2</code>, executing <code>SCH_Update()</code> in O(1) time inside the ISR and supporting periodic and self-deleting one-shot tasks.",
+     "<code>scheduler.c/.h</code>, <code>main.c</code> (<code>MX_TIM2_Init</code>, <code>HAL_TIM_PeriodElapsedCallback</code>)"]
+  ],
+  "Mapping of project requirements to firmware modules.",
+  "wide"
+)}}
+
+<div class="pb"></div>
+<h1 class="sec" id="s2"><span class="no">2</span>Hardware Design</h1>
+
+<h2 id="s2-1"><span class="no">2.1</span>Board and Peripherals</h2>
+<p>The controller targets the XNUCLEO-F103RB board (<code>STM32F103RB</code>) paired with a GROVE expansion shield. External hardware comprises two dual-signal traffic light modules (one per road), four active-low push buttons arranged on two dual-button modules with internal pull-up resistors enabled, a 16&times;2 I2C character LCD, and a DHT20 temperature/humidity sensor sharing the <code>I2C1</code> bus. On-board resources include <code>TIM2</code> for the 10&nbsp;ms scheduler tick, <code>USART2</code> (<code>115200</code>&nbsp;baud, 8N1) for startup/diagnostic serial output, and debug indicators <code>LD2</code> (<code>PA5</code>), <code>LED_PC9</code> (<code>PC9</code>), and <code>B1</code> (<code>PC13</code>). The debug interface is configured as Serial Wire (<code>SWD</code> on <code>PA13</code>/<code>PA14</code>) with JTAG disabled via <code>__HAL_AFIO_REMAP_SWJ_NOJTAG()</code> in <code>HAL_MspInit()</code> so that <code>PB3</code> is available for <code>TL1_A</code>.</p>
+
+<h2 id="s2-2"><span class="no">2.2</span>Pin Assignment</h2>
+<p>Table&nbsp;2 lists the complete mapping between the Arduino-compatible GROVE shield headers, STM32 GPIO pins, CubeMX labels, and attached devices.</p>
+
+{{table(
+  ["Arduino Pin", "STM32 Pin", "Mode", "<code>.ioc</code> User Label", "Device"],
+  [
+    ["<code>D3</code>", "<code>PB3</code>", "Output Push-Pull", "<code>TL1_A</code>", "Traffic Light 1 &ndash; Signal A"],
+    ["<code>D4</code>", "<code>PB5</code>", "Output Push-Pull", "<code>TL1_B</code>", "Traffic Light 1 &ndash; Signal B"],
+    ["<code>D5</code>", "<code>PB4</code>", "Output Push-Pull", "<code>TL2_A</code>", "Traffic Light 2 &ndash; Signal A"],
+    ["<code>D6</code>", "<code>PB10</code>", "Output Push-Pull", "<code>TL2_B</code>", "Traffic Light 2 &ndash; Signal B"],
+    ["<code>D7</code>", "<code>PA8</code>", "Input (<code>Pull-Up</code>)", "<code>BTN_1</code>", "Button Module 1 &ndash; Button 1"],
+    ["<code>D8</code>", "<code>PA9</code>", "Input (<code>Pull-Up</code>)", "<code>BTN_2</code>", "Button Module 1 &ndash; Button 2"],
+    ["<code>D9</code>", "<code>PC7</code>", "Input (<code>Pull-Up</code>)", "<code>BTN_3</code>", "Button Module 2 &ndash; Button 1"],
+    ["<code>D10</code>", "<code>PB6</code>", "Input (<code>Pull-Up</code>)", "<code>BTN_4</code>", "Button Module 2 &ndash; Button 2"],
+    ["<code>D15 / D14</code>", "<code>PB8 / PB9</code>", "<code>I2C1_SCL / I2C1_SDA</code>", "<code>I2C1</code>", "DHT20 + LCD (Red I2C slots)"],
+    ["On-board", "<code>PA5</code>, <code>PC9</code>, <code>PC13</code>", "Output / Input", "<code>LD2</code>, <code>LED_PC9</code>, <code>B1</code>", "Debug LEDs &amp; USER button"]
+  ],
+  "Hardware pin assignment on the XNUCLEO-F103RB and GROVE shield.",
+  "wide"
+)}}
+
+<h2 id="s2-3"><span class="no">2.3</span>Traffic-Light Signal Codes</h2>
+<p>Each traffic light module is driven by two GPIO outputs: <code>TL1_A</code>/<code>TL1_B</code> for Road&nbsp;1 and <code>TL2_A</code>/<code>TL2_B</code> for Road&nbsp;2. Each logical color is encoded as a 2-bit value in which bit&nbsp;1 drives signal&nbsp;A and bit&nbsp;0 drives signal&nbsp;B, as summarized in Table&nbsp;3. All four encodings are defined in a single location (the <code>TL_CODE_*</code> macros in <code>traffic_light.h</code>) so that the driver matches the traffic-light module wiring consistently across the codebase.</p>
+
+{{table(
+  ["Color Enum", "Macro", "2-bit Code", "Signal A (bit&nbsp;1)", "Signal B (bit&nbsp;0)"],
+  [
+    ["<code>LIGHT_OFF</code>",   "<code>TL_CODE_OFF</code>",   "<code>00</code> (<code>0x0</code>)", "<code>0</code> (<code>GPIO_PIN_RESET</code>)", "<code>0</code> (<code>GPIO_PIN_RESET</code>)"],
+    ["<code>LIGHT_GREEN</code>", "<code>TL_CODE_GREEN</code>", "<code>01</code> (<code>0x1</code>)", "<code>0</code> (<code>GPIO_PIN_RESET</code>)", "<code>1</code> (<code>GPIO_PIN_SET</code>)"],
+    ["<code>LIGHT_RED</code>",   "<code>TL_CODE_RED</code>",   "<code>10</code> (<code>0x2</code>)", "<code>1</code> (<code>GPIO_PIN_SET</code>)",   "<code>0</code> (<code>GPIO_PIN_RESET</code>)"],
+    ["<code>LIGHT_AMBER</code>", "<code>TL_CODE_AMBER</code>", "<code>11</code> (<code>0x3</code>)", "<code>1</code> (<code>GPIO_PIN_SET</code>)",   "<code>1</code> (<code>GPIO_PIN_SET</code>)"]
+  ],
+  "Two-bit traffic-light signal encoding defined in traffic_light.h."
+)}}
+
+<h2 id="s2-4"><span class="no">2.4</span>Clock Configuration and 10&nbsp;ms Tick</h2>
+<p>In <code>SystemClock_Config()</code>, the internal 8&nbsp;MHz oscillator (<code>HSI</code>) is divided by 2 and multiplied by 16 via the PLL to produce <code>SYSCLK = HCLK = 64&nbsp;MHz</code> (with <code>FLASH_LATENCY_2</code>). The <code>APB2</code> bus runs at <code>64&nbsp;MHz</code> (divider&nbsp;1) and <code>APB1</code> runs at <code>32&nbsp;MHz</code> (divider&nbsp;2). Because the <code>APB1</code> prescaler is not 1, the STM32 clock tree doubles the timer clock supplied to <code>TIM2</code>, giving <code>f<sub>TIM2</sub> = 64&nbsp;MHz</code>.</p>
+<p><code>TIM2</code> is configured in up-counting mode with prescaler <code>PSC = 6399</code> and auto-reload register <code>ARR = 99</code> (Listing&nbsp;1), producing an interrupt rate of 100&nbsp;Hz and a 10&nbsp;ms scheduler tick:</p>
+<div class="eq">f<sub>tick</sub> = f<sub>TIM2</sub> / ((PSC + 1) &times; (ARR + 1)) = 64,000,000 / (6400 &times; 100) = 100&nbsp;Hz &nbsp;&rArr;&nbsp; T<sub>tick</sub> = 10&nbsp;ms</div>
+<p>Once peripherals, modules, and initial tasks are initialized in <code>main()</code>, <code>HAL_TIM_Base_Start_IT(&amp;htim2)</code> enables the periodic interrupt. Inside <code>HAL_TIM_PeriodElapsedCallback()</code>, whenever <code>htim-&gt;Instance == TIM2</code>, the callback performs only two operations: <code>g_tick_10ms++;</code> and <code>SCH_Update();</code>.</p>
+
+{{listing(src("Src/main.c"), *func_range(src("Src/main.c"), r'^static void MX_TIM2_Init\(void\)$'), "TIM2 configuration generating the 10 ms scheduler interrupt tick (Src/main.c).")}}
+
+<h2 id="s2-5"><span class="no">2.5</span>I2C Bus and Devices</h2>
+<p><code>I2C1</code> is remapped in <code>HAL_I2C_MspInit()</code> via <code>__HAL_AFIO_REMAP_I2C1_ENABLE()</code> to <code>PB8</code> (<code>I2C1_SCL</code>) and <code>PB9</code> (<code>I2C1_SDA</code>) in alternate-function open-drain mode, operating at <code>100&nbsp;kHz</code> with 7-bit addressing. Two slave devices share the bus:</p>
+<ul>
+  <li><strong>DHT20 sensor:</strong> fixed 7-bit address <code>0x38</code> (<code>DHT20_I2C_ADDR</code>).</li>
+  <li><strong>16&times;2 character LCD:</strong> HD44780 display via a PCF8574 I2C backpack, or a Grove AiP31068L/JHD1313 native I2C LCD. At initialization, <code>lcd_init()</code> auto-probes candidate 7-bit addresses (<code>0x21</code>, <code>0x27</code>, <code>0x3F</code>, <code>0x3E</code>, and <code>0x20</code>&ndash;<code>0x26</code>, skipping <code>0x38</code>) with <code>HAL_I2C_IsDeviceReady()</code>.</li>
+</ul>
+<p>Because STM32 HAL I2C functions expect the 7-bit slave address left-shifted by 1&nbsp;bit (<code>addr &lt;&lt; 1</code>), both <code>dht20.c</code> and <code>lcd.c</code> shift the 7-bit address before passing it to HAL transmit/receive calls.</p>
+
+<div class="pb"></div>
+<h1 class="sec" id="s3"><span class="no">3</span>O(1) Cooperative Scheduler</h1>
+
+<h2 id="s3-1"><span class="no">3.1</span>Data Structure and Static Delta Queue</h2>
+<p>The cooperative scheduler in <code>scheduler.c/.h</code> maintains a statically allocated array <code>SCH_tasks_G[SCH_MAX_TASKS]</code> (<code>SCH_MAX_TASKS = 16</code>) of <code>sTask</code> entries (Listing&nbsp;2), kept sorted in ascending order of wake-up time. Rather than storing an absolute remaining tick count in every entry, each element's <code>Delay</code> field stores the time difference <strong>relative to the preceding task</strong> in the queue (a delta queue).</p>
+<p>A static array is chosen over a dynamically allocated linked list (<code>malloc</code>/<code>free</code>) to eliminate heap usage and fragmentation while guaranteeing a fixed, deterministic RAM footprint on the <code>STM32F103RB</code>. Each inserted task receives a unique non-zero <code>TaskID</code> (<code>0</code> is reserved as <code>SCH_NO_TASK_ID</code>), and periodic tasks keep their original <code>TaskID</code> across re-insertions so they can be cancelled deterministically via <code>SCH_Delete_Task()</code>. Because the queue is shared between Thread mode and the <code>TIM2</code> ISR, all structural updates execute inside critical sections (<code>sch_enter_critical()</code> / <code>sch_exit_critical()</code>) that save and restore the <code>PRIMASK</code> register.</p>
+
+{{listing(src("Inc/scheduler.h"), find(src("Inc/scheduler.h"), r'^typedef struct'), find(src("Inc/scheduler.h"), r'\} sTask;'), "Task control block structure sTask (Inc/scheduler.h).")}}
+
+<h2 id="s3-2"><span class="no">3.2</span>Tick Update (SCH_Update)</h2>
+<p>Listing&nbsp;3 shows <code>SCH_Update()</code>, which runs every 10&nbsp;ms inside the <code>TIM2</code> ISR. Because every task's <code>Delay</code> is relative to the preceding entry, decrementing only <code>SCH_tasks_G[0].Delay</code> effectively advances the countdown of every task in the queue simultaneously. When the head delay reaches zero, <code>SCH_tasks_G[0].RunMe</code> is set to <code>1</code>. The function performs no loop and inspects only index&nbsp;0, guaranteeing strict <strong>O(1)</strong> ISR execution time regardless of how many tasks are scheduled.</p>
+
+{{listing(src("Src/scheduler.c"), *func_range(src("Src/scheduler.c"), r'^void SCH_Update\(void\)$'), "Strict O(1) tick update invoked from the 10 ms TIM2 ISR (Src/scheduler.c).")}}
+
+<h2 id="s3-3"><span class="no">3.3</span>Task Insertion and Deletion</h2>
+<p><code>SCH_Add_Task(pFunc, DELAY, PERIOD)</code> allocates a unique <code>TaskID</code> and invokes <code>sch_insert_locked()</code> inside a critical section. Starting at index&nbsp;0, it advances while <code>rel_delay &ge; SCH_tasks_G[insert_idx].Delay</code>, subtracting each skipped task's <code>Delay</code> from <code>rel_delay</code>. Using <code>&ge;</code> ensures FIFO ordering among tasks with identical wake-up times. Downstream slots are then shifted right by one position, and the new task's <code>rel_delay</code> is subtracted from the immediately following task so all later wake-up times remain unchanged. If inserted at index&nbsp;0 with <code>rel_delay == 0</code>, <code>RunMe</code> is set to <code>1</code> immediately.</p>
+<p><code>SCH_Delete_Task(taskID)</code> locates the matching entry inside a critical section and adds its remaining relative <code>Delay</code> to the immediately following task before shifting the tail left by one slot (propagating <code>RunMe = 1</code> if a ready head is deleted ahead of a zero-delta successor). Table&nbsp;4 traces these operations on an example queue.</p>
+
+{{table(
+  ["Step / Operation", "Stored Delta Queue <code>[Task: Delay]</code>", "Effective Due Ticks"],
+  [
+    ["Add A(10), B(30), C(30), D(70)",
+     "<code>[A: 10, B: 20, C: 0, D: 40]</code>",
+     "A&nbsp;=&nbsp;10, B&nbsp;=&nbsp;30, C&nbsp;=&nbsp;30, D&nbsp;=&nbsp;70"],
+    ["<code>SCH_Add_Task(E, 25, ...)</code><br>(past A: <code>rel = 15 &lt; 20</code>; B becomes <code>20 &minus; 15 = 5</code>)",
+     "<code>[A: 10, E: 15, B: 5, C: 0, D: 40]</code>",
+     "A&nbsp;=&nbsp;10, E&nbsp;=&nbsp;25, B&nbsp;=&nbsp;30, C&nbsp;=&nbsp;30, D&nbsp;=&nbsp;70"],
+    ["<code>SCH_Delete_Task(E)</code><br>(add E's 15 to B: <code>5 + 15 = 20</code>)",
+     "<code>[A: 10, B: 20, C: 0, D: 40]</code>",
+     "A&nbsp;=&nbsp;10, B&nbsp;=&nbsp;30, C&nbsp;=&nbsp;30, D&nbsp;=&nbsp;70"],
+    ["After 10 calls to <code>SCH_Update()</code><br>(only index&nbsp;0 decremented)",
+     "<code>[A: 0 (RunMe=1), B: 20, C: 0, D: 40]</code>",
+     "A&nbsp;=&nbsp;0 (ready), B&nbsp;=&nbsp;20, C&nbsp;=&nbsp;20, D&nbsp;=&nbsp;60"]
+  ],
+  "Worked delta-queue trace illustrating insertion, deletion, and O(1) tick updates.",
+  "wide"
+)}}
+
+<h2 id="s3-4"><span class="no">3.4</span>Dispatch Loop and One-Shot Tasks</h2>
+<p><code>SCH_Dispatch_Tasks()</code> (Listing&nbsp;4) runs continuously in the <code>main()</code> <code>while (1)</code> superloop. Whenever the head task is ready (<code>Delay == 0</code> and <code>RunMe != 0</code>), the dispatcher enters a critical section, pops <code>SCH_tasks_G[0]</code>, shifts remaining entries left, and clears the vacated tail slot. If the new head also has relative <code>Delay == 0</code>, it expired on the exact same tick and is immediately marked <code>RunMe = 1</code> so simultaneous tasks incur zero drift. For periodic tasks (<code>Period &gt; 0</code>), the task is re-inserted with its original <code>TaskID</code> before leaving the critical section. Crucially, <code>ready_task.pTask()</code> executes <strong>outside</strong> the critical section so <code>TIM2</code> ticks are never missed while a task runs.</p>
+<p>When <code>Period == 0</code>, the popped task is not re-inserted, so it executes once and deletes itself automatically. In the application, <code>dht20_task()</code> uses this one-shot mechanism to schedule <code>dht20_read_result()</code> 100&nbsp;ms (10&nbsp;ticks) after sending the DHT20 measurement trigger, avoiding any blocking wait.</p>
+
+{{listing(src("Src/scheduler.c"), *func_range(src("Src/scheduler.c"), r'^void SCH_Dispatch_Tasks\(void\)$'), "Cooperative task dispatcher with same-tick chaining and one-shot support (Src/scheduler.c).")}}
+
+<h2 id="s3-5"><span class="no">3.5</span>Complexity and Application Task Schedule</h2>
+<p>Table&nbsp;5 summarizes the time complexity of each scheduler operation for <em>n</em> active tasks (<em>n</em>&nbsp;&le;&nbsp;16). Table&nbsp;6 lists the eight periodic tasks registered in <code>main.c</code> for the submitted build (where compile-time switches <code>SCH_SELF_TEST</code> and <code>MODULE_DEMO</code> are both <code>0</code>). Staggering initial delays (0, 1, 2, 5, 15 ticks) orders input updates ahead of FSM evaluation and avoids grouping I2C transfers on the same initial tick.</p>
+
+{{table(
+  ["Function", "Time Complexity", "Context &amp; Notes"],
+  [
+    ["<code>SCH_Update()</code>",         "<code>O(1)</code>", "Runs in 10&nbsp;ms <code>TIM2</code> ISR; updates only <code>SCH_tasks_G[0]</code>."],
+    ["<code>SCH_Add_Task()</code>",       "<code>O(n)</code>", "Linear delta-queue scan and right-shift (<code>n &le; 16</code>)."],
+    ["<code>SCH_Delete_Task()</code>",    "<code>O(n)</code>", "Linear search by <code>TaskID</code>, delay merge into successor, and left-shift (<code>n &le; 16</code>)."],
+    ["<code>SCH_Dispatch_Tasks()</code>", "<code>O(n)</code> per ready task", "Left-shifts head out and re-inserts periodic tasks outside ISR (<code>n &le; 16</code>)."]
+  ],
+  "Time complexity of the delta-queue scheduler operations.",
+  "wide"
+)}}
+
+{{table(
+  ["Task Function", "Initial Delay", "Period", "Role"],
+  [
+    ["<code>timerRun</code>",          "0&nbsp;ticks (0&nbsp;ms)",    "1&nbsp;tick (10&nbsp;ms)",     "Decrement active software timer channels"],
+    ["<code>button_read</code>",       "0&nbsp;ticks (0&nbsp;ms)",    "1&nbsp;tick (10&nbsp;ms)",     "3-sample debounce and event detection for <code>BTN_1</code>&ndash;<code>BTN_4</code>"],
+    ["<code>fsm_automatic_run</code>", "1&nbsp;tick (10&nbsp;ms)",    "1&nbsp;tick (10&nbsp;ms)",     "Automatic traffic cycle and 1&nbsp;s countdown FSM"],
+    ["<code>fsm_manual_run</code>",    "1&nbsp;tick (10&nbsp;ms)",    "1&nbsp;tick (10&nbsp;ms)",     "Manual operator-controlled traffic FSM"],
+    ["<code>fsm_tuning_run</code>",    "1&nbsp;tick (10&nbsp;ms)",    "1&nbsp;tick (10&nbsp;ms)",     "Duration tuning FSM and 2&nbsp;Hz amber blinking"],
+    ["<code>lcd_update</code>",        "2&nbsp;ticks (20&nbsp;ms)",   "3&nbsp;ticks (30&nbsp;ms)",    "Flush one dirty 8-character half-row over <code>I2C1</code>"],
+    ["<code>env_display_task</code>",  "5&nbsp;ticks (50&nbsp;ms)",   "50&nbsp;ticks (500&nbsp;ms)",  "Format latest DHT20 values into LCD row&nbsp;2 buffer"],
+    ["<code>dht20_task</code>",        "15&nbsp;ticks (150&nbsp;ms)", "200&nbsp;ticks (2000&nbsp;ms)", "Trigger DHT20 and add one-shot <code>dht20_read_result</code> (+10&nbsp;ticks / 100&nbsp;ms)"]
+  ],
+  "Application task table registered in main.c (1 tick = 10 ms).",
+  "wide"
+)}}
+
+<div class="pb"></div>
+<h1 class="sec" id="s4"><span class="no">4</span>Supporting Modules</h1>
+
+<h2 id="s4-1"><span class="no">4.1</span>Software Timer</h2>
+<p>The software timer module (<code>software_timer.c/.h</code>) has zero HAL dependencies and manages five independent channels enumerated in <code>SoftTimerId_t</code>: <code>TIMER_TRAFFIC</code>, <code>TIMER_COUNTDOWN</code>, <code>TIMER_BLINK</code>, <code>TIMER_LCD</code>, and <code>TIMER_TEST</code>. Calling <code>setTimer(id, duration_ms)</code> converts milliseconds into 10&nbsp;ms ticks using ceiling division <code>((duration_ms - 1) / 10) + 1</code> (minimum 1&nbsp;tick) and clears the channel's expiration flag. The 10&nbsp;ms task <code>timerRun()</code> decrements each active counter and sets its flag to <code>1</code> upon reaching zero. <code>isTimerExpired(id)</code> returns a sticky flag that stays <code>1</code> until cleared by a subsequent <code>setTimer()</code> or <code>stopTimer()</code> call.</p>
+
+<h2 id="s4-2"><span class="no">4.2</span>Debounced Button Driver</h2>
+<p>The button driver (<code>button.c/.h</code>) scans the four active-low push buttons (<code>BTN_1</code>&ndash;<code>BTN_4</code>, indices <code>0</code>&ndash;<code>3</code>, <code>BUTTON_PRESSED_LEVEL = GPIO_PIN_RESET</code>, configured with internal pull-ups) every 10&nbsp;ms via <code>button_read()</code> (Listing&nbsp;5). Each channel feeds a 3-sample shift register (<code>reg0</code>, <code>reg1</code>, <code>reg2</code>), updating the debounced state <code>stable</code> only after three identical consecutive samples (30&nbsp;ms steady state) to reject mechanical bounce.</p>
+<p>Four queries expose button activity: <code>isButtonPressed(idx)</code> fires once per debounced press (self-clearing); <code>isButtonLongPressed(idx)</code> fires after a 1&nbsp;s hold (100&nbsp;ticks) and repeats every 200&nbsp;ms (20&nbsp;ticks) while held (self-clearing); <code>isButtonShortReleased(idx)</code> fires once when a button is released before the 1&nbsp;s threshold (self-clearing); and <code>isButtonHeld(idx)</code> returns the current debounced pressed level without clearing. Every FSM calls <code>button_clear_events()</code> on mode entry so pending flags from a prior mode are never consumed twice.</p>
+
+{{listing(src("Src/button.c"), *func_range(src("Src/button.c"), r'^void button_read\(void\)$'), "Three-sample shift-register debounce, short-release, and long-press auto-repeat scan (Src/button.c).")}}
+
+<h2 id="s4-3"><span class="no">4.3</span>Traffic Light Driver and Safety Rule</h2>
+<p>The traffic light driver (<code>traffic_light.c/.h</code>) abstracts the four light-control pins behind <code>traffic_set()</code>, <code>traffic_get()</code>, <code>traffic_is_safe_pair()</code>, and <code>traffic_set_pair()</code>. The safety check <code>traffic_is_safe_pair(c1, c2)</code> forbids any state in which one road shows <code>LIGHT_GREEN</code> while the opposing road shows <code>LIGHT_GREEN</code> or <code>LIGHT_AMBER</code>.</p>
+<p>As shown in Listing&nbsp;6, <code>traffic_set_pair(c1, c2)</code> enforces this rule before writing GPIO pins. If an unsafe pair is requested, it refuses the update, forces both roads to <code>LIGHT_RED</code> (<code>RED + RED</code>), and returns <code>0</code>. When the pair is valid, it writes the road transitioning to <code>LIGHT_RED</code> first (Road&nbsp;2 first whenever <code>c2 == LIGHT_RED</code>), ensuring that no conflicting <code>GREEN + AMBER</code> state ever appears briefly between the two per-road GPIO writes.</p>
+
+{{listing(src("Src/traffic_light.c"), *func_range(src("Src/traffic_light.c"), r'^uint8_t traffic_set_pair\('), "Safe two-road light update with RED-first ordering and RED+RED fallback (Src/traffic_light.c).")}}
+
+<h2 id="s4-4"><span class="no">4.4</span>I2C LCD Driver</h2>
+<p>The LCD module (<code>lcd.c/.h</code>) supports both PCF8574 4-bit HD44780 backpacks and Grove AiP31068L/JHD1313 native I2C 16&times;2 displays. During startup, <code>lcd_init()</code> performs the power-on wait, auto-probes candidate 7-bit addresses (<code>0x21</code>, <code>0x27</code>, <code>0x3F</code>, <code>0x3E</code>, and <code>0x20</code>&ndash;<code>0x26</code>), and runs the matching controller initialization sequence. All <code>HAL_Delay()</code> calls are confined strictly to <code>lcd_init()</code> before the scheduler starts.</p>
+<p>At runtime, <code>lcd_clear()</code>, <code>lcd_set_cursor()</code>, <code>lcd_print_char()</code>, <code>lcd_print_str()</code>, and <code>lcd_print_int()</code> write exclusively into a 2&times;16 in-RAM frame buffer (<code>buf[2][16]</code>), setting a left (columns&nbsp;0&ndash;7) or right (columns&nbsp;8&ndash;15) half-row dirty bit only when a character changes. The 30&nbsp;ms task <code>lcd_update()</code> flushes at most <strong>one</strong> dirty 8-character half-row per call (36&nbsp;bytes in PCF8574 mode, ~3.3&nbsp;ms maximum at 100&nbsp;kHz; 11&nbsp;bytes in AiP31068L mode, ~1.0&nbsp;ms), preventing long I2C stalls inside the cooperative loop. If the LCD did not acknowledge (<code>lcd_is_ok() == 0</code>), <code>lcd_update()</code> performs only a 2&nbsp;ms readiness check and returns without blocking the remaining tasks.</p>
+
+<h2 id="s4-5"><span class="no">4.5</span>Non-Blocking DHT20 Sensor Driver</h2>
+<p>The DHT20 driver (<code>dht20.c/.h</code>) communicates with the sensor at 7-bit address <code>0x38</code> without blocking delays. In <code>dht20_init()</code>, the driver reads the status byte and, if the calibration bits (<code>status &amp; 0x18 != 0x18</code>) are absent, re-initializes registers <code>0x1B</code>, <code>0x1C</code>, and <code>0x1E</code>.</p>
+<p>Each measurement is split into two scheduler-driven phases so the 80&nbsp;ms+ conversion time never blocks the CPU:</p>
+<ul>
+  <li><strong>Trigger phase (<code>dht20_task</code>, every 2&nbsp;s):</strong> sends the 3-byte trigger command <code>{0xAC, 0x33, 0x00}</code> and schedules <code>dht20_read_result()</code> as a one-shot task 100&nbsp;ms (10&nbsp;ticks) later while setting <code>meas_pending = 1</code>.</li>
+  <li><strong>Read phase (<code>dht20_read_result</code>, one-shot):</strong> reads 7&nbsp;bytes, verifies that the busy bit (bit&nbsp;7 of <code>buf[0]</code>) is 0, and checks the CRC-8 over <code>buf[0..5]</code> against <code>buf[6]</code> (polynomial <code>0x31</code>, initial value <code>0xFF</code>). Valid 20-bit raw values are scaled with 64-bit integer arithmetic into fixed-point tenths (<code>temperature_x10</code> and <code>humidity_x10</code>, e.g. <code>253</code> for <code>25.3&nbsp;&deg;C</code> and <code>601</code> for <code>60.1%</code>).</li>
+</ul>
+<p>Every 500&nbsp;ms, <code>env_display_task()</code> in <code>main.c</code> formats the cached values onto LCD row&nbsp;2 as <code>T:25.3C H:60.1%</code> when <code>dht20_is_valid()</code> is <code>1</code>, or <code>T:--.-C H:--.-%</code> after any I2C, busy-flag, or CRC error.</p>
+
+<div class="pb"></div>
+<h1 class="sec" id="s5"><span class="no">5</span>State Machine Design</h1>
+
+<h2 id="s5-1"><span class="no">5.1</span>Mode Switching</h2>
+<p>Shared global state in <code>global.c/.h</code> stores the active mode <code>g_mode</code>&nbsp;&isin;&nbsp;{<code>MODE_AUTO</code>, <code>MODE_MANUAL</code>, <code>MODE_TUNING</code>} and the active traffic durations (defaults: <code>time_red_s = 5</code>, <code>time_green_s = 3</code>, <code>time_amber_s = 2</code>; bounds <code>1..99</code>; invariant <code>RED = GREEN + AMBER</code>). Each of the three FSM runners (<code>fsm_automatic_run()</code>, <code>fsm_manual_run()</code>, <code>fsm_tuning_run()</code>) executes as a 10&nbsp;ms scheduler task, returning immediately unless <code>g_mode</code> matches its own mode. Whenever a mode change is detected via its private <code>last_mode</code> tracker, the newly active FSM runs its entry routine. Pressing <code>BTN_1</code> advances the system cyclically through <code>MODE_AUTO</code> &rarr; <code>MODE_MANUAL</code> &rarr; <code>MODE_TUNING</code> &rarr; <code>MODE_AUTO</code> (Figure&nbsp;1).</p>
+
+{{fig(D["mode_svg"](), "Top-level mode-switching finite state machine controlled by BTN_1.")}}
+
+<h2 id="s5-2"><span class="no">5.2</span>Automatic Mode</h2>
+<p><code>fsm_automatic.c/.h</code> implements the standard four-phase intersection cycle (Figure&nbsp;2 and Table&nbsp;7). Upon entering <code>MODE_AUTO</code>, pending button events are cleared and the controller starts in <code>AUTO_RED1_GREEN2</code>. <code>TIMER_TRAFFIC</code> times the active phase (<code>time_green_s</code> or <code>time_amber_s</code>), while <code>TIMER_COUNTDOWN</code> fires every 1&nbsp;s to decrement the per-road counters <code>cd1</code> and <code>cd2</code> and refresh LCD row&nbsp;1 in the format <code>AUTO 1:R05 2:G03</code>. Pressing <code>BTN_1</code> stops both timers and transitions <code>g_mode</code> to <code>MODE_MANUAL</code>.</p>
+
+{{fig(D["auto_svg"](), "Automatic mode finite state machine (fsm_automatic.c).")}}
+
+{{table(
+  ["State", "Road&nbsp;1", "Road&nbsp;2", "Phase Duration", "Next State"],
+  [
+    ["<code>AUTO_RED1_GREEN2</code>", "<code>RED</code> (<code>cd1 = time_red_s</code>)",     "<code>GREEN</code> (<code>cd2 = time_green_s</code>)", "<code>time_green_s</code>", "<code>AUTO_RED1_AMBER2</code>"],
+    ["<code>AUTO_RED1_AMBER2</code>", "<code>RED</code> (<code>cd1 = time_amber_s</code>)",   "<code>AMBER</code> (<code>cd2 = time_amber_s</code>)", "<code>time_amber_s</code>", "<code>AUTO_GREEN1_RED2</code>"],
+    ["<code>AUTO_GREEN1_RED2</code>", "<code>GREEN</code> (<code>cd1 = time_green_s</code>)", "<code>RED</code> (<code>cd2 = time_red_s</code>)",     "<code>time_green_s</code>", "<code>AUTO_AMBER1_RED2</code>"],
+    ["<code>AUTO_AMBER1_RED2</code>", "<code>AMBER</code> (<code>cd1 = time_amber_s</code>)", "<code>RED</code> (<code>cd2 = time_amber_s</code>)",   "<code>time_amber_s</code>", "<code>AUTO_RED1_GREEN2</code>"]
+  ],
+  "Automatic mode state transition table.",
+  "wide"
+)}}
+
+<h2 id="s5-3"><span class="no">5.3</span>Manual Mode</h2>
+<p><code>fsm_manual.c/.h</code> allows an operator to hold either Green phase indefinitely and switch right-of-way using <code>BTN_2</code> (Figure&nbsp;3 and Table&nbsp;8), displaying <code>MAN&nbsp;&nbsp;1:R&nbsp;&nbsp;&nbsp;2:G</code> on LCD row&nbsp;1. Green is never switched directly to the opposing road: pressing <code>BTN_2</code> always enters a mandatory 2&nbsp;s Amber clearance state (<code>MANUAL_AMBER_MS = 2000</code> on <code>TIMER_TRAFFIC</code>) so moving traffic has a fixed clearance window before the crossing road turns Green. During both Amber states, any <code>BTN_2</code> press is read and discarded so rapid clicks cannot queue an unintended follow-up transition.</p>
+<p>On mode entry, <code>manual_enter_safe_from_current()</code> inspects the current light pair via <code>traffic_get()</code>: if either road is already <code>LIGHT_AMBER</code>, Manual mode enters the matching Amber state (<code>MAN_AMBER1_RED2</code> or <code>MAN_RED1_AMBER2</code>) and completes the 2&nbsp;s clearance instead of reverting backwards to Green. Pressing <code>BTN_1</code> stops <code>TIMER_TRAFFIC</code> and switches to <code>MODE_TUNING</code>.</p>
+
+{{fig(D["manual_svg"](), "Manual mode finite state machine with forced 2 s Amber clearance (fsm_manual.c).")}}
+
+{{table(
+  ["State", "Road&nbsp;1", "Road&nbsp;2", "Transition Condition", "Next State"],
+  [
+    ["<code>MAN_RED1_GREEN2</code>", "<code>RED</code>",   "<code>GREEN</code>", "<code>BTN_2</code> pressed",                                      "<code>MAN_RED1_AMBER2</code>"],
+    ["<code>MAN_RED1_AMBER2</code>", "<code>RED</code>",   "<code>AMBER</code>", "<code>TIMER_TRAFFIC</code> expires (2&nbsp;s); <code>BTN_2</code> ignored", "<code>MAN_GREEN1_RED2</code>"],
+    ["<code>MAN_GREEN1_RED2</code>", "<code>GREEN</code>", "<code>RED</code>",   "<code>BTN_2</code> pressed",                                      "<code>MAN_AMBER1_RED2</code>"],
+    ["<code>MAN_AMBER1_RED2</code>", "<code>AMBER</code>", "<code>RED</code>",   "<code>TIMER_TRAFFIC</code> expires (2&nbsp;s); <code>BTN_2</code> ignored", "<code>MAN_RED1_GREEN2</code>"]
+  ],
+  "Manual mode state transition table.",
+  "wide"
+)}}
+
+<h2 id="s5-4"><span class="no">5.4</span>Timing Tuning Mode</h2>
+<p><code>fsm_tuning.c/.h</code> edits temporary copies (<code>tmp_red_s</code>, <code>tmp_green_s</code>, <code>tmp_amber_s</code>) of the global durations across three states: <code>TUNE_RED</code>, <code>TUNE_GREEN</code>, and <code>TUNE_AMBER</code> (Figure&nbsp;4). While in Tuning mode, both roads blink <code>LIGHT_AMBER</code> at 2&nbsp;Hz (250&nbsp;ms toggle via <code>TIMER_BLINK</code>) to indicate maintenance operation, and LCD row&nbsp;1 displays the selected parameter, e.g. <code>TUN RED:05s</code>. Table&nbsp;9 summarizes the button controls.</p>
+
+{{fig(D["tuning_svg"](), "Timing tuning mode finite state machine (fsm_tuning.c).")}}
+
+{{table(
+  ["Button", "Detected Event", "Action in Tuning Mode"],
+  [
+    ["<code>BTN_1</code>", "Press (<code>isButtonPressed(0)</code>)",
+     "Stop tuning timers, discard unsaved <code>tmp_*_s</code> values, and return to <code>MODE_AUTO</code>."],
+    ["<code>BTN_2</code>", "Press (<code>isButtonPressed(1)</code>)",
+     "Cycle active parameter: <code>TUNE_RED</code> &rarr; <code>TUNE_GREEN</code> &rarr; <code>TUNE_AMBER</code> &rarr; <code>TUNE_RED</code>."],
+    ["<code>BTN_3</code>", "Press or Hold repeat (<code>isButtonPressed(2)</code> / <code>isButtonLongPressed(2)</code>)",
+     "Increment active duration by +1&nbsp;s (wraps <code>99 &rarr; 1</code>); repeats every 200&nbsp;ms after a 1&nbsp;s hold."],
+    ["<code>BTN_4</code>", "Short tap (<code>isButtonShortReleased(3)</code>, released &lt;&nbsp;1&nbsp;s)",
+     "Decrement active duration by &minus;1&nbsp;s (wraps <code>1 &rarr; 99</code>)."],
+    ["<code>BTN_4</code>", "Hold &ge;&nbsp;1&nbsp;s (<code>isButtonLongPressed(3)</code>, latched once per hold)",
+     "Validate and commit new durations if valid (<code>TUN SAVED!</code>), else show <code>ERR: R!=G+A</code> and keep previous values."]
+  ],
+  "Push-button controls in Timing Tuning mode.",
+  "wide"
+)}}
+
+<p>When <code>BTN_4</code> is held for 1&nbsp;s, <code>is_valid_config()</code> checks the timing invariant and range bounds before updating the global variables:</p>
+<div class="eq">tmp_red_s = tmp_green_s + tmp_amber_s &nbsp;&nbsp;and&nbsp;&nbsp; 1 &le; tmp_red_s, tmp_green_s, tmp_amber_s &le; 99</div>
+<p>If valid, <code>time_red_s</code>, <code>time_green_s</code>, and <code>time_amber_s</code> are updated and <code>TUN SAVED!</code> is shown on LCD row&nbsp;1 for 1.5&nbsp;s (<code>TIMER_LCD</code>); otherwise, <code>ERR: R!=G+A</code> is shown for 1.5&nbsp;s and the previously saved values remain active. A <code>confirm_latched</code> flag (cleared only when <code>isButtonHeld(3)</code> returns <code>0</code>) guarantees that holding <code>BTN_4</code> performs at most one save attempt per hold.</p>
+
+<h2 id="s5-5"><span class="no">5.5</span>Safety of Transitions</h2>
+<p>Five layered safeguards prevent conflicting light pairs or stray input events during state and mode transitions:</p>
+<ul>
+  <li><strong>Safe-pair validation:</strong> <code>traffic_set_pair()</code> rejects any combination where <code>LIGHT_GREEN</code> is paired with <code>LIGHT_GREEN</code> or <code>LIGHT_AMBER</code>, defaulting to <code>RED + RED</code> if an invalid pair is ever requested.</li>
+  <li><strong>RED-first GPIO write ordering:</strong> When updating both roads, <code>traffic_set_pair()</code> writes the road entering <code>LIGHT_RED</code> first so no transient <code>GREEN + AMBER</code> state can occur between the two road updates.</li>
+  <li><strong><code>RED + RED</code> step before Tuning blink:</strong> <code>tuning_enter()</code> explicitly calls <code>traffic_set_pair(LIGHT_RED, LIGHT_RED)</code> before driving both roads to <code>LIGHT_AMBER</code>, ensuring no <code>GREEN + AMBER</code> glitch when leaving a Manual Green state.</li>
+  <li><strong>Event clearing on mode entry:</strong> Every FSM calls <code>button_clear_events()</code> upon entry so a mode-switch press on <code>BTN_1</code> or any stale button flag from the previous mode is never consumed twice.</li>
+  <li><strong>Forward-only Amber continuation in Manual mode:</strong> Entering Manual mode preserves any active Amber phase (<code>MAN_AMBER1_RED2</code> or <code>MAN_RED1_AMBER2</code>) rather than reverting to Green, and both Amber states discard <code>BTN_2</code> presses until the 2&nbsp;s timer expires.</li>
+</ul>

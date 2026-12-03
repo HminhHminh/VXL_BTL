@@ -1,0 +1,8 @@
+report.html
+edge-profile/
+__pycache__/
+tests/*.o
+tests/t
+tests/ft
+tests/mt
+tests/tt

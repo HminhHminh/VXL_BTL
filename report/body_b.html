@@ -1,0 +1,167 @@
+<h1 class="sec" id="s6"><span class="no">6</span>Code Organization</h1>
+
+<h2 id="s6-1"><span class="no">6.1</span>Layered Architecture</h2>
+<p>The firmware under <code>VXL_BTL/Core/</code> is organized into four strict layers so that hardware register and HAL dependencies remain confined to the lower layers, while all traffic-control state machines stay portable and testable on a host PC.</p>
+
+{{table(
+  ["Layer", "Files", "May Call HAL?", "Responsibility"],
+  [
+    [
+      "HAL / CubeMX",
+      "<code>main.c</code>, <code>main.h</code>, <code>stm32f1xx_*</code>",
+      "Yes",
+      "System clock configuration (64&nbsp;MHz), peripheral initialization (<code>GPIO</code>, <code>TIM2</code>, <code>I2C1</code>, <code>USART2</code>), 10&nbsp;ms <code>TIM2</code> ISR callback, task registration, <code>env_display_task()</code>, and the main <code>SCH_Dispatch_Tasks()</code> loop."
+    ],
+    [
+      "Scheduler",
+      "<code>scheduler.c</code>, <code>scheduler.h</code>",
+      "CMSIS / HAL header only",
+      "O(1) cooperative delta-queue scheduler (<code>SCH_tasks_G[16]</code>) supporting periodic and one-shot tasks. Uses <code>__get_PRIMASK()</code>, <code>__disable_irq()</code>, and <code>__enable_irq()</code> via <code>stm32f1xx_hal.h</code>; makes no peripheral HAL calls."
+    ],
+    [
+      "Supporting Modules",
+      "<code>software_timer.c/.h</code>, <code>button.c/.h</code>, <code>traffic_light.c/.h</code>, <code>lcd.c/.h</code>, <code>dht20.c/.h</code>",
+      "Yes (except <code>software_timer</code>)",
+      "Software timer channels (zero HAL dependency), debounced 4-button input driver, safety-checked GPIO traffic-light driver, buffered 16&times;2 I2C LCD driver, and non-blocking I2C DHT20 driver."
+    ],
+    [
+      "Application",
+      "<code>global.c/.h</code>, <code>fsm_automatic.c/.h</code>, <code>fsm_manual.c/.h</code>, <code>fsm_tuning.c/.h</code>",
+      "No (0 HAL calls)",
+      "Shared operating mode (<code>g_mode</code>), phase durations (<code>time_red_s</code>, <code>time_green_s</code>, <code>time_amber_s</code>), and the Automatic, Manual, and Tuning finite state machines."
+    ]
+  ],
+  "Four-layer firmware architecture and HAL access boundaries.",
+  "wide"
+)}}
+
+<h2 id="s6-2"><span class="no">6.2</span>Coding Conventions and Design Rules</h2>
+<p>To keep the codebase maintainable across three contributors and safe under a cooperative 10&nbsp;ms scheduler, the following implementation rules are enforced throughout the repository:</p>
+<ul>
+  <li><strong>Zero HAL calls in application logic:</strong> <code>fsm_automatic.c</code>, <code>fsm_manual.c</code>, <code>fsm_tuning.c</code>, and <code>global.c</code> contain zero <code>HAL_</code> calls (verified by searching all four files: grep count&nbsp;=&nbsp;0 for each). All hardware access passes through the supporting module APIs, which allows the unmodified FSM source files to compile directly in host tests.</li>
+  <li><strong>No blocking delays after start-up:</strong> <code>HAL_Delay()</code> is permitted only inside <code>lcd_init()</code> before <code>TIM2</code> and the scheduler are started. During normal execution, all timing relies on the scheduler (including the 100&nbsp;ms one-shot <code>dht20_read_result()</code> task), software timers, and 8-character half-row LCD flushes.</li>
+  <li><strong>One module per <code>.c</code>/<code>.h</code> pair:</strong> Every subsystem is encapsulated in a matched header in <code>Core/Inc/</code> and implementation in <code>Core/Src/</code> with include guards (<code>INC_&lt;MODULE&gt;_H_</code>), <code>static</code> file-private state, and a minimal public API.</li>
+  <li><strong>Consistent naming conventions:</strong> Public functions are prefixed by module (<code>SCH_*</code>, <code>traffic_*</code>, <code>lcd_*</code>, <code>dht20_*</code>, <code>fsm_automatic_*</code>, <code>fsm_manual_*</code>, <code>fsm_tuning_*</code>), fixed-width integer types (<code>uint8_t</code>, <code>uint16_t</code>, <code>uint32_t</code>, <code>int16_t</code>) are used explicitly, shared globals use the <code>g_</code> prefix (<code>g_mode</code>, <code>g_tick_10ms</code>), and constants/enums use uppercase identifiers (<code>MODE_*</code>, <code>AUTO_*</code>, <code>MAN_*</code>, <code>TUNE_*</code>, <code>LIGHT_*</code>, <code>TIMER_*</code>).</li>
+  <li><strong>Build-mode guards:</strong> Optional verification harnesses in <code>main.c</code> are gated by <code>SCH_SELF_TEST</code> and <code>MODULE_DEMO</code>, both set to <code>0</code> in the submitted application build.</li>
+</ul>
+
+<h2 id="s6-3"><span class="no">6.3</span>Team Contribution and Workflow</h2>
+<p>Development followed a feature-branch workflow on GitHub (<code>https://github.com/HminhHminh/VXL_BTL</code>), with each subsystem implemented on a dedicated branch and merged into <code>main</code> via pull requests. Table&nbsp;{{TAB_NO[0] + 1}} summarizes the contributions recorded in the repository history.</p>
+
+{{table(
+  ["Member", "Student ID", "Main Contributions"],
+  [
+    [
+      "Ho&agrave;ng Tr&#7885;ng Huy Minh",
+      "2452743",
+      "STM32CubeIDE project setup, O(1) cooperative scheduler (<code>scheduler.c/.h</code>) and scheduler self-test, integration fixes (LCD I2C auto-probe and half-row flush, button long-press latch, internal pull-ups, <code>volatile</code> ISR state), <code>README.md</code>, and diagram synchronization."
+    ],
+    [
+      "Nguy&#7877;n Thanh Th&#7871;",
+      "2453191",
+      "Manual and Tuning finite state machines (<code>fsm_manual.c/.h</code>, <code>fsm_tuning.c/.h</code>) and draw.io FSM state diagrams."
+    ],
+    [
+      "&#272;&#7863;ng Gia Ph&#432;&#7899;c To&agrave;n",
+      "2453256",
+      "Supporting modules (<code>software_timer</code>, <code>button</code>, <code>traffic_light</code>, <code>lcd</code>, <code>dht20</code>), shared global state (<code>global.c/.h</code>), Automatic FSM (<code>fsm_automatic.c/.h</code>), and Tuning <code>BTN_4</code> decrement/confirm logic and transition fix."
+    ]
+  ],
+  "Team member responsibilities based on repository commit history.",
+  "wide"
+)}}
+
+<div class="pb"></div>
+<h1 class="sec" id="s7"><span class="no">7</span>Testing</h1>
+
+<h2 id="s7-1"><span class="no">7.1</span>Firmware Build</h2>
+<p>The submitted commit is built in STM32CubeIDE&nbsp;1.7 using <code>arm-none-eabi-gcc</code>&nbsp;(GCC&nbsp;9) targeting the <code>STM32F103RB</code> microcontroller, with both <code>SCH_SELF_TEST</code> and <code>MODULE_DEMO</code> set to <code>0</code>. Compiling with <code>-Wall -Wextra</code> produces <strong>0&nbsp;errors</strong> and <strong>0&nbsp;warnings</strong>, with a <code>.text</code> code size of <strong>23&nbsp;560&nbsp;bytes</strong>.</p>
+<div class="note">All test outputs reported in Section&nbsp;7.2 are <strong>host tests</strong> compiled and executed on a PC using <code>gcc</code> against a mocked HAL. Live board behaviour on the XNUCLEO-F103RB hardware is demonstrated following the procedure in Section&nbsp;7.4.</div>
+
+<h2 id="s7-2"><span class="no">7.2</span>Host Tests</h2>
+<p>Because the application FSMs and supporting modules are decoupled from STM32 peripheral registers, four host test programs were compiled with <code>gcc</code> on a PC by linking the <strong>real, unmodified firmware module source files</strong> against a mocked <code>main.h</code> that emulates GPIO pin states and HAL stubs. Advancing simulated 10&nbsp;ms ticks deterministically exercises timers, button debouncing, LCD output strings, and GPIO pin-write sequences.</p>
+
+<h3 style="font-size:11pt;margin:9pt 0 4pt;break-after:avoid;">7.2.1 Supporting Modules Test (<code>test.c</code>)</h3>
+{{testlog("t")}}
+<p>This suite verifies software timer tick rounding and expiry flags, 3-sample (30&nbsp;ms) button debouncing, 1&nbsp;s long-press detection with 200&nbsp;ms auto-repeat, and the <code>traffic_set_pair()</code> safety rule that rejects unsafe color pairs and falls back to RED+RED.</p>
+
+<h3 style="font-size:11pt;margin:9pt 0 4pt;break-after:avoid;">7.2.2 Automatic FSM and Mode Re-entry Test (<code>fsm_test.c</code>)</h3>
+{{testlog("ft")}}
+<p>This test steps through repeated default automatic cycles and confirms exact phase transitions at 3&nbsp;s, 5&nbsp;s, 8&nbsp;s, and 10&nbsp;s (repeating at 13&nbsp;s, 15&nbsp;s, 18&nbsp;s, and 20&nbsp;s), matching 1&nbsp;s LCD countdown strings on row&nbsp;1, mode transition to Manual via <code>BTN_1</code>, and clean re-entry into Automatic mode.</p>
+
+<h3 style="font-size:11pt;margin:9pt 0 4pt;break-after:avoid;">7.2.3 Mode-Switch Pin-Write Safety Test (<code>mode_test.c</code>)</h3>
+{{testlog("mt")}}
+<p>This harness executes 28&nbsp;full mode cycles across Automatic, Manual, and Tuning modes while inspecting the Road&nbsp;1 and Road&nbsp;2 output pins after <strong>every individual GPIO pin write</strong>. Zero unsafe light combinations (<code>GREEN+GREEN</code> or <code>GREEN+AMBER</code>) occur, proving both steady-state and transient write-order safety.</p>
+
+<h3 style="font-size:11pt;margin:9pt 0 4pt;break-after:avoid;">7.2.4 Tuning Mode Controls and Validation Test (<code>tune_test.c</code>)</h3>
+{{testlog("tt")}}
+<p>This test checks <code>BTN_4</code> short-tap decrement (<code>05s</code>&nbsp;&rarr;&nbsp;<code>04s</code>), rejection of an invalid timing set (<code>ERR: R!=G+A</code>), saving a valid set (<code>TUN SAVED!</code>) exactly once per long hold before restoring the edit prompt, and lower-bound wrap-around from <code>1&nbsp;s</code> to <code>99&nbsp;s</code>.</p>
+
+<h2 id="s7-3"><span class="no">7.3</span>Edge Cases</h2>
+<p>Table&nbsp;{{TAB_NO[0] + 1}} lists the primary input, timing, and hardware fault edge cases considered during design and how each is handled in the firmware.</p>
+
+{{table(
+  ["Edge Case", "Expected Behaviour", "Handling in Code"],
+  [
+    [
+      "Repeated or bouncy button presses (including during Manual Amber)",
+      "Contact bounce is ignored; rapid <code>BTN_2</code> presses during the 2&nbsp;s manual amber phase do not queue extra switches; mode-change presses do not fire actions in the next mode.",
+      "<code>button_read()</code> requires 3 consecutive identical samples (30&nbsp;ms). <code>fsm_manual_run()</code> consumes <code>isButtonPressed(1U)</code> during <code>MAN_RED1_AMBER2</code> and <code>MAN_AMBER1_RED2</code>. Every mode entry calls <code>button_clear_events()</code>."
+    ],
+    [
+      "Mode switch while a road is AMBER",
+      "Entering Manual never reverts an AMBER road back to GREEN; entering Tuning never exposes a transient GREEN+AMBER pair.",
+      "<code>manual_enter_safe_from_current()</code> inspects <code>traffic_get()</code> and stays in the matching amber state if either road is AMBER. <code>tuning_enter()</code> writes <code>traffic_set_pair(LIGHT_RED, LIGHT_RED)</code> before turning both roads to AMBER."
+    ],
+    [
+      "Invalid durations in Tuning mode (<code>R != G + A</code>)",
+      "Save is rejected, previous valid durations remain intact, and an error banner is shown briefly.",
+      "<code>is_valid_config()</code> verifies <code>1..99</code> bounds and <code>tmp_red_s == tmp_green_s + tmp_amber_s</code>. On failure, <code>time_*_s</code> are unchanged and <code>ERR: R!=G+A</code> is displayed for 1.5&nbsp;s via <code>TIMER_LCD</code>."
+    ],
+    [
+      "Holding <code>BTN_3</code> (or holding <code>BTN_4</code> past 1&nbsp;s)",
+      "<code>BTN_3</code> increments repeatedly after 1&nbsp;s and wraps <code>99 &rarr; 1</code>; <code>BTN_4</code> triggers confirm only once per hold.",
+      "<code>button_read()</code> raises <code>long_flag</code> at 1&nbsp;s and every 200&nbsp;ms thereafter. <code>fsm_tuning_run()</code> uses <code>isButtonLongPressed(2U)</code> for <code>BTN_3</code>, while <code>BTN_4</code> uses <code>confirm_latched</code> cleared only when <code>isButtonHeld(3U) == 0U</code>."
+    ],
+    [
+      "DHT20 disconnected or I2C read failure",
+      "Traffic lights, buttons, and LCD continue running without delay; LCD row&nbsp;2 shows placeholders.",
+      "<code>dht20_task()</code> and the one-shot <code>dht20_read_result()</code> use short HAL I2C calls bounded by a 10&nbsp;ms timeout, and the 100&nbsp;ms conversion wait is a one-shot task instead of a delay. On NACK, busy flag, or CRC-8 error, <code>data_valid</code> becomes <code>0</code> and <code>env_display_task()</code> prints <code>T:--.-C H:--.-%</code>."
+    ],
+    [
+      "LCD missing or unplugged",
+      "All non-display tasks (lights, buttons, timers, scheduler, DHT20) continue operating normally.",
+      "<code>lcd_init()</code> auto-probes candidate addresses and sets <code>lcd_ok = 0</code> (<code>lcd_is_ok()</code> returns <code>0</code>) when no LCD responds. <code>lcd_update()</code> guards transfers with a 2&nbsp;ms <code>HAL_I2C_IsDeviceReady()</code> probe and returns early if absent."
+    ]
+  ],
+  "Edge cases, expected system behaviour, and firmware mechanisms.",
+  "wide"
+)}}
+
+<h2 id="s7-4"><span class="no">7.4</span>Live Board Demonstration Procedure</h2>
+<p>The following sequence will be performed live on the XNUCLEO-F103RB board with the GROVE shield, two traffic-light modules, four push buttons, I2C LCD, and DHT20 sensor:</p>
+<ol>
+  <li><strong>Power-up and Automatic Mode:</strong> Power the board and observe the default Automatic cycle (<code>R = 5&nbsp;s</code>, <code>G = 3&nbsp;s</code>, <code>A = 2&nbsp;s</code>) on both traffic-light modules, with LCD row&nbsp;1 showing the per-road color and 1&nbsp;s countdown (<code>AUTO 1:R05 2:G03</code>) and row&nbsp;2 showing temperature and humidity from the DHT20.</li>
+  <li><strong>Manual Mode and Forced Amber Clearance:</strong> Press <code>BTN_1</code> to enter Manual mode (<code>MAN  1:R   2:G</code>). Press <code>BTN_2</code> to switch roads and observe the mandatory 2&nbsp;s Amber phase before the opposite road turns Green; press <code>BTN_2</code> rapidly during Amber to confirm presses are not queued. Switch from Automatic to Manual while a road is Amber to show that clearance finishes safely.</li>
+  <li><strong>Tuning Mode &mdash; Rejection and Save:</strong> Press <code>BTN_1</code> to enter Tuning mode and observe both roads blinking Amber at 2&nbsp;Hz (<code>TUN RED:05s</code>). Cycle fields with <code>BTN_2</code>, increment with <code>BTN_3</code> (single tap and 1&nbsp;s hold repeat), and decrement with short taps of <code>BTN_4</code>. Hold <code>BTN_4</code> for 1&nbsp;s on an invalid configuration (<code>R != G + A</code>) to show <code>ERR: R!=G+A</code> while retaining the old timings, then enter a valid configuration and hold <code>BTN_4</code> to show <code>TUN SAVED!</code>.</li>
+  <li><strong>Return to Automatic Mode:</strong> Press <code>BTN_1</code> to return to Automatic mode and observe the cycle running with the newly saved durations. Re-enter Tuning, edit a value without confirming, and press <code>BTN_1</code> to demonstrate that unsaved changes are discarded.</li>
+  <li><strong>(Optional) Sensor Disconnection Fault Handling:</strong> Disconnect the DHT20 module from the I2C bus to show row&nbsp;2 switching to <code>T:--.-C H:--.-%</code> while traffic-light timing remains uninterrupted, then reconnect it to show live readings resuming.</li>
+</ol>
+
+<h1 class="sec" id="s8"><span class="no">8</span>Conclusion</h1>
+
+<h2 id="s8-1"><span class="no">8.1</span>Summary of Achievements</h2>
+<p>This project implements a modular two-road traffic light controller on the XNUCLEO-F103RB (<code>STM32F103RB</code>) platform driven by a custom O(1) cooperative delta-queue scheduler. The scheduler executes <code>SCH_Update()</code> in constant time inside the 10&nbsp;ms <code>TIM2</code> interrupt and supports both periodic tasks and self-deleting one-shot tasks (used in the application by the non-blocking DHT20 measurement sequence). Strict separation between hardware drivers and application logic keeps all three finite state machines (Automatic, Manual, and Tuning) free of direct HAL calls, enforces collision-free light pairs down to individual GPIO pin writes, and keeps every I2C transaction short (at most one 8-character LCD half-row per update, and no busy-wait for the DHT20 conversion). The submitted firmware compiles cleanly with 0&nbsp;errors and 0&nbsp;warnings under <code>-Wall -Wextra</code> (23&nbsp;560&nbsp;bytes <code>.text</code>) and passes all four host test suites.</p>
+
+<h2 id="s8-2"><span class="no">8.2</span>Limitations</h2>
+<ul>
+  <li><strong>No non-volatile timing storage:</strong> Tuned Red, Green, and Amber durations are stored only in RAM (<code>global.c</code>) and are not written to internal flash, so custom durations reset to the defaults (<code>5&nbsp;s</code>, <code>3&nbsp;s</code>, <code>2&nbsp;s</code>) whenever the board loses power or resets.</li>
+  <li><strong>Fixed Manual Amber interval:</strong> Manual mode uses a compile-time constant clearance duration of 2&nbsp;s (<code>MANUAL_AMBER_MS = 2000U</code>) rather than tracking the user-configured <code>time_amber_s</code>.</li>
+</ul>
+
+<h2 id="s8-3"><span class="no">8.3</span>Possible Improvements</h2>
+<ul>
+  <li><strong>Flash-backed configuration:</strong> Persist validated <code>time_red_s</code>, <code>time_green_s</code>, and <code>time_amber_s</code> values (along with a checksum or validity signature) in a dedicated page of STM32F103RB internal flash so settings survive power cycles.</li>
+  <li><strong>Unified Amber timing:</strong> Reuse <code>time_amber_s</code> for Manual mode clearance so both operating modes reflect the same configured yellow interval.</li>
+  <li><strong>Additional intersection and telemetry features:</strong> Extend the FSMs with a pedestrian crossing request phase, expose runtime status and tuning commands over <code>USART2</code> (already initialized in <code>main.c</code>), or migrate I2C transactions to interrupt/DMA mode to further reduce CPU time spent waiting on bus transfers.</li>
+</ul>

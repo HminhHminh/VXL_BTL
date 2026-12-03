@@ -1,0 +1,8 @@
+enter   : [TUN RED:05s     ]
+tap B4  : [TUN RED:04s     ]
+hold B4 : [ERR: R!=G+A     ]
+GRN -1  : [TUN GRN:02s     ]
+save    : [TUN SAVED!      ]
+after   : [TUN GRN:02s     ]
+AMB wrap: [TUN AMB:99s     ]
+TUNING TEST PASSED

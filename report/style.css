@@ -1,0 +1,65 @@
+@page { size: A4; margin: 22mm 22mm 20mm 22mm;
+  @bottom-center { content: counter(page); font-family: Cambria, "Times New Roman", serif; font-size: 10pt; } }
+@page cover { margin: 0; @bottom-center { content: none; } }
+* { box-sizing: border-box; }
+html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+body { font-family: Cambria, "Times New Roman", serif; font-size: 11pt; line-height: 1.42; color: #111; margin: 0; text-align: justify; hyphens: auto; }
+
+/* cover */
+.cover { page: cover; position: relative; width: 210mm; height: 296mm; break-after: page; text-align: center; font-family: "Times New Roman", serif; }
+.cover img.b { position: absolute; left: 14.93mm; width: 180.23mm; }
+.cover img.logo { position: absolute; left: 73.86mm; top: 79.70mm; width: 62.36mm; }
+.cover .t { position: absolute; left: 0; right: 0; }
+.cover .uni { top: 37mm; font-weight: bold; font-size: 13pt; line-height: 2.0; }
+.cover .rep { top: 146mm; font-weight: bold; font-size: 18pt; line-height: 1.55; }
+.cover .sub { top: 169mm; font-weight: bold; font-size: 11.5pt; line-height: 1.6; }
+.cover table { position: absolute; top: 186mm; left: 34mm; width: 139mm; border-collapse: collapse; font-size: 11pt; }
+.cover th, .cover td { border: 0.6pt solid #888; padding: 3pt 8pt; text-align: center; }
+.cover th { font-weight: bold; }
+
+/* headings */
+h1.sec { font-size: 15.5pt; margin: 20pt 0 8pt; break-after: avoid; }
+h1.sec .no { display: inline-block; min-width: 26pt; }
+h2 { font-size: 12.5pt; margin: 14pt 0 6pt; break-after: avoid; }
+h2 .no { display: inline-block; min-width: 34pt; }
+p { margin: 0 0 7pt; }
+code { font-family: Consolas, "Courier New", monospace; font-size: 9.6pt; background: #f3f3f3; padding: 0 2pt; border-radius: 2pt; }
+ul, ol { margin: 0 0 7pt; padding-left: 20pt; } li { margin-bottom: 2pt; }
+
+/* toc */
+.toc { break-after: page; }
+.toc h1 { font-size: 18pt; margin: 0 0 14pt; }
+.toc .row { display: flex; align-items: baseline; margin: 3pt 0; }
+.toc .row.l1 { font-weight: bold; margin-top: 9pt; }
+.toc .row.l2 { padding-left: 20pt; }
+.toc .row .no { min-width: 26pt; } .toc .row.l2 .no { min-width: 32pt; }
+.toc .row .dots { flex: 1; border-bottom: 1px dotted #777; margin: 0 5pt; transform: translateY(-3pt); }
+.toc .row.l1 .dots { border: none; }
+
+/* figures, tables, listings */
+figure { margin: 10pt 0 12pt; break-inside: avoid; }
+figcaption { text-align: center; font-size: 10pt; margin-top: 5pt; }
+.fig img, .fig svg { display: block; margin: 0 auto; max-width: 100%; }
+.tab table { border-collapse: collapse; margin: 0 auto; font-size: 10pt; text-align: left; }
+.tab th, .tab td { border-top: 0.6pt solid #999; border-bottom: 0.6pt solid #999; padding: 3pt 7pt; vertical-align: top; }
+.tab thead th { border-top: 1.2pt solid #333; border-bottom: 1pt solid #333; background: #f2f5fa; }
+.tab tbody tr:last-child td { border-bottom: 1.2pt solid #333; }
+.tab.wide table { width: 100%; }
+.lst .code { display: flex; border: 0.6pt solid #bbb; background: #fbfbfb; border-radius: 2pt; }
+.lst pre { margin: 0; padding: 5pt 7pt; font-family: Consolas, "Courier New", monospace; font-size: 8.4pt; line-height: 1.38; white-space: pre-wrap; text-align: left; }
+.lst pre.ln { color: #999; text-align: right; border-right: 0.6pt solid #ddd; padding-right: 5pt; min-width: 22pt; user-select: none; }
+.lst pre:not(.ln) { flex: 1; }
+.k { color: #0b3f8f; font-weight: bold; } .c { color: #2e7d32; font-style: italic; } .n { color: #9c27b0; } .s { color: #b23b00; }
+.term { break-inside: avoid; background: #111; color: #9ef09e; font-family: Consolas, "Courier New", monospace; font-size: 8.6pt; line-height: 1.32; padding: 7pt 10pt; border-radius: 3pt; white-space: pre; text-align: left; margin: 0; }
+.eq { text-align: center; margin: 6pt 0 9pt; font-style: italic; }
+.note { border-left: 3pt solid #c77d00; background: #fff7e8; padding: 6pt 9pt; margin: 8pt 0 10pt; font-size: 10.2pt; }
+.placeholder { border: 1.4pt dashed #c62828; color: #c62828; background: #fff4f4; text-align: center; padding: 26pt 12pt; font-size: 10.5pt; }
+.ok { color: #1b6e20; font-weight: bold; } .warn { color: #b26a00; font-weight: bold; }
+.pb { break-before: page; }
+
+/* course-project cover additions */
+.cover .topic { top: 156mm; font-weight: bold; font-size: 14pt; line-height: 1.45; }
+.cover .repo { top: 229mm; font-size: 10.5pt; line-height: 1.7; }
+.cover .date { top: 250mm; font-size: 11pt; font-style: italic; }
+.cover .mono, .mono { font-family: Consolas, "Courier New", monospace; font-size: 9.8pt; }
+.cover .uni { line-height: 1.8; }

@@ -1,0 +1,14 @@
+t=    0 ms state=1 LCD[AUTO 1:R05 2:G03]
+t= 1500 ms            LCD[AUTO 1:R04 2:G02]
+t= 3000 ms state=2 LCD[AUTO 1:R02 2:A02]
+t= 5000 ms state=3 LCD[AUTO 1:G03 2:R05]
+t= 8000 ms state=4 LCD[AUTO 1:A02 2:R02]
+t=10000 ms state=1 LCD[AUTO 1:R05 2:G03]
+t=13000 ms state=2 LCD[AUTO 1:R02 2:A02]
+t=15000 ms state=3 LCD[AUTO 1:G03 2:R05]
+t=18000 ms state=4 LCD[AUTO 1:A02 2:R02]
+t=20000 ms state=1 LCD[AUTO 1:R05 2:G03]
+t=23000 ms state=2 LCD[AUTO 1:R02 2:A02]
+mode=1 state=3 before=3
+re-entry LCD[AUTO 1:R05 2:G03]
+FSM HOST TESTS PASSED
