@@ -1,7 +1,9 @@
 <h1 class="sec" id="s6"><span class="no">6</span>Code Organization</h1>
 
 <h2 id="s6-1"><span class="no">6.1</span>Layered Architecture</h2>
-<p>The firmware under <code>VXL_BTL/Core/</code> is organized into four strict layers so that hardware register and HAL dependencies remain confined to the lower layers, while all traffic-control state machines stay portable and testable on a host PC.</p>
+<p>The firmware under <code>VXL_BTL/Core/</code> is organized into four strict layers so that hardware register and HAL dependencies remain confined to the lower layers, while all traffic-control state machines stay portable and testable on a host PC. Figure&nbsp;9 shows the system block diagram and Table&nbsp;10 lists the files in each layer.</p>
+
+{{fig('<img src="img/block_diagram.png" style="width:100%">', "System block diagram: hardware, scheduler, supporting modules and application FSMs.")}}
 
 {{table(
   ["Layer", "Files", "May Call HAL?", "Responsibility"],

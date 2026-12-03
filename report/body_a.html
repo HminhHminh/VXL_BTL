@@ -196,14 +196,18 @@
 <h1 class="sec" id="s5"><span class="no">5</span>State Machine Design</h1>
 
 <h2 id="s5-1"><span class="no">5.1</span>Mode Switching</h2>
-<p>Shared global state in <code>global.c/.h</code> stores the active mode <code>g_mode</code>&nbsp;&isin;&nbsp;{<code>MODE_AUTO</code>, <code>MODE_MANUAL</code>, <code>MODE_TUNING</code>} and the active traffic durations (defaults: <code>time_red_s = 5</code>, <code>time_green_s = 3</code>, <code>time_amber_s = 2</code>; bounds <code>1..99</code>; invariant <code>RED = GREEN + AMBER</code>). Each of the three FSM runners (<code>fsm_automatic_run()</code>, <code>fsm_manual_run()</code>, <code>fsm_tuning_run()</code>) executes as a 10&nbsp;ms scheduler task, returning immediately unless <code>g_mode</code> matches its own mode. Whenever a mode change is detected via its private <code>last_mode</code> tracker, the newly active FSM runs its entry routine. Pressing <code>BTN_1</code> advances the system cyclically through <code>MODE_AUTO</code> &rarr; <code>MODE_MANUAL</code> &rarr; <code>MODE_TUNING</code> &rarr; <code>MODE_AUTO</code> (Figure&nbsp;1).</p>
+<p>Shared global state in <code>global.c/.h</code> stores the active mode <code>g_mode</code>&nbsp;&isin;&nbsp;{<code>MODE_AUTO</code>, <code>MODE_MANUAL</code>, <code>MODE_TUNING</code>} and the active traffic durations (defaults: <code>time_red_s = 5</code>, <code>time_green_s = 3</code>, <code>time_amber_s = 2</code>; bounds <code>1..99</code>; invariant <code>RED = GREEN + AMBER</code>). Each of the three FSM runners (<code>fsm_automatic_run()</code>, <code>fsm_manual_run()</code>, <code>fsm_tuning_run()</code>) executes as a 10&nbsp;ms scheduler task, returning immediately unless <code>g_mode</code> matches its own mode. Whenever a mode change is detected via its private <code>last_mode</code> tracker, the newly active FSM runs its entry routine. Pressing <code>BTN_1</code> advances the system cyclically through <code>MODE_AUTO</code> &rarr; <code>MODE_MANUAL</code> &rarr; <code>MODE_TUNING</code> &rarr; <code>MODE_AUTO</code> (Figures&nbsp;1 and&nbsp;2).</p>
 
 {{fig(D["mode_svg"](), "Top-level mode-switching finite state machine controlled by BTN_1.")}}
 
+{{fig('<img src="img/fsm_mode_drawio.png" style="width:80%">', "Mode-switching state machine with entry actions (team draw.io diagram).")}}
+
 <h2 id="s5-2"><span class="no">5.2</span>Automatic Mode</h2>
-<p><code>fsm_automatic.c/.h</code> implements the standard four-phase intersection cycle (Figure&nbsp;2 and Table&nbsp;7). Upon entering <code>MODE_AUTO</code>, pending button events are cleared and the controller starts in <code>AUTO_RED1_GREEN2</code>. <code>TIMER_TRAFFIC</code> times the active phase (<code>time_green_s</code> or <code>time_amber_s</code>), while <code>TIMER_COUNTDOWN</code> fires every 1&nbsp;s to decrement the per-road counters <code>cd1</code> and <code>cd2</code> and refresh LCD row&nbsp;1 in the format <code>AUTO 1:R05 2:G03</code>. Pressing <code>BTN_1</code> stops both timers and transitions <code>g_mode</code> to <code>MODE_MANUAL</code>.</p>
+<p><code>fsm_automatic.c/.h</code> implements the standard four-phase intersection cycle (Figures&nbsp;3&ndash;4 and Table&nbsp;7). Upon entering <code>MODE_AUTO</code>, pending button events are cleared and the controller starts in <code>AUTO_RED1_GREEN2</code>. <code>TIMER_TRAFFIC</code> times the active phase (<code>time_green_s</code> or <code>time_amber_s</code>), while <code>TIMER_COUNTDOWN</code> fires every 1&nbsp;s to decrement the per-road counters <code>cd1</code> and <code>cd2</code> and refresh LCD row&nbsp;1 in the format <code>AUTO 1:R05 2:G03</code>. Pressing <code>BTN_1</code> stops both timers and transitions <code>g_mode</code> to <code>MODE_MANUAL</code>.</p>
 
 {{fig(D["auto_svg"](), "Automatic mode finite state machine (fsm_automatic.c).")}}
+
+{{fig('<img src="img/fsm_auto_drawio.png" style="width:82%">', "Automatic mode state machine with timer actions and LCD output (team draw.io diagram).")}}
 
 {{table(
   ["State", "Road&nbsp;1", "Road&nbsp;2", "Phase Duration", "Next State"],
@@ -218,10 +222,12 @@
 )}}
 
 <h2 id="s5-3"><span class="no">5.3</span>Manual Mode</h2>
-<p><code>fsm_manual.c/.h</code> allows an operator to hold either Green phase indefinitely and switch right-of-way using <code>BTN_2</code> (Figure&nbsp;3 and Table&nbsp;8), displaying <code>MAN&nbsp;&nbsp;1:R&nbsp;&nbsp;&nbsp;2:G</code> on LCD row&nbsp;1. Green is never switched directly to the opposing road: pressing <code>BTN_2</code> always enters a mandatory 2&nbsp;s Amber clearance state (<code>MANUAL_AMBER_MS = 2000</code> on <code>TIMER_TRAFFIC</code>) so moving traffic has a fixed clearance window before the crossing road turns Green. During both Amber states, any <code>BTN_2</code> press is read and discarded so rapid clicks cannot queue an unintended follow-up transition.</p>
+<p><code>fsm_manual.c/.h</code> allows an operator to hold either Green phase indefinitely and switch right-of-way using <code>BTN_2</code> (Figures&nbsp;5&ndash;6 and Table&nbsp;8), displaying <code>MAN&nbsp;&nbsp;1:R&nbsp;&nbsp;&nbsp;2:G</code> on LCD row&nbsp;1. Green is never switched directly to the opposing road: pressing <code>BTN_2</code> always enters a mandatory 2&nbsp;s Amber clearance state (<code>MANUAL_AMBER_MS = 2000</code> on <code>TIMER_TRAFFIC</code>) so moving traffic has a fixed clearance window before the crossing road turns Green. During both Amber states, any <code>BTN_2</code> press is read and discarded so rapid clicks cannot queue an unintended follow-up transition.</p>
 <p>On mode entry, <code>manual_enter_safe_from_current()</code> inspects the current light pair via <code>traffic_get()</code>: if either road is already <code>LIGHT_AMBER</code>, Manual mode enters the matching Amber state (<code>MAN_AMBER1_RED2</code> or <code>MAN_RED1_AMBER2</code>) and completes the 2&nbsp;s clearance instead of reverting backwards to Green. Pressing <code>BTN_1</code> stops <code>TIMER_TRAFFIC</code> and switches to <code>MODE_TUNING</code>.</p>
 
 {{fig(D["manual_svg"](), "Manual mode finite state machine with forced 2 s Amber clearance (fsm_manual.c).")}}
+
+{{fig('<img src="img/fsm_manual_drawio.png" style="width:62%">', "Manual mode state machine with timer actions and LCD output (team draw.io diagram).")}}
 
 {{table(
   ["State", "Road&nbsp;1", "Road&nbsp;2", "Transition Condition", "Next State"],
@@ -236,9 +242,11 @@
 )}}
 
 <h2 id="s5-4"><span class="no">5.4</span>Timing Tuning Mode</h2>
-<p><code>fsm_tuning.c/.h</code> edits temporary copies (<code>tmp_red_s</code>, <code>tmp_green_s</code>, <code>tmp_amber_s</code>) of the global durations across three states: <code>TUNE_RED</code>, <code>TUNE_GREEN</code>, and <code>TUNE_AMBER</code> (Figure&nbsp;4). While in Tuning mode, both roads blink <code>LIGHT_AMBER</code> at 2&nbsp;Hz (250&nbsp;ms toggle via <code>TIMER_BLINK</code>) to indicate maintenance operation, and LCD row&nbsp;1 displays the selected parameter, e.g. <code>TUN RED:05s</code>. Table&nbsp;9 summarizes the button controls.</p>
+<p><code>fsm_tuning.c/.h</code> edits temporary copies (<code>tmp_red_s</code>, <code>tmp_green_s</code>, <code>tmp_amber_s</code>) of the global durations across three states: <code>TUNE_RED</code>, <code>TUNE_GREEN</code>, and <code>TUNE_AMBER</code> (Figures&nbsp;7&ndash;8). While in Tuning mode, both roads blink <code>LIGHT_AMBER</code> at 2&nbsp;Hz (250&nbsp;ms toggle via <code>TIMER_BLINK</code>) to indicate maintenance operation, and LCD row&nbsp;1 displays the selected parameter, e.g. <code>TUN RED:05s</code>. Table&nbsp;9 summarizes the button controls.</p>
 
 {{fig(D["tuning_svg"](), "Timing tuning mode finite state machine (fsm_tuning.c).")}}
+
+{{fig('<img src="img/fsm_tuning_drawio.png" style="width:64%">', "Tuning mode field selection and BTN_3 increment (team draw.io diagram); BTN_4 decrement/confirm and BTN_1 exit are shown in Figure 7.")}}
 
 {{table(
   ["Button", "Detected Event", "Action in Tuning Mode"],
