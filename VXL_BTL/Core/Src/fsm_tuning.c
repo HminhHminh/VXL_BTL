@@ -68,6 +68,9 @@ static void tuning_enter(void)
 
     button_clear_events();
 
+    /* Pass through RED+RED first so no GREEN+AMBER pair is ever visible
+     * between the per-road writes when entering blink mode. */
+    (void)traffic_set_pair(LIGHT_RED, LIGHT_RED);
     traffic_set(TRAFFIC_ROAD_1, LIGHT_AMBER);
     traffic_set(TRAFFIC_ROAD_2, LIGHT_AMBER);
     setTimer(TIMER_BLINK, TUNE_BLINK_MS);
