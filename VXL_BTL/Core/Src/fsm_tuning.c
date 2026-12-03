@@ -24,6 +24,7 @@ static uint8_t       tmp_green_s  = TIME_GREEN_DEFAULT_S;
 static uint8_t       tmp_amber_s  = TIME_AMBER_DEFAULT_S;
 static uint8_t       blink_on     = 1U;
 static uint8_t       showing_msg  = 0U;
+static uint8_t       confirm_latched = 0U;
 
 /* Private helpers -----------------------------------------------------------*/
 
@@ -176,8 +177,23 @@ void fsm_tuning_run(void)
         return;
     }
 
-    /* BTN_4: confirm & validate (time_red == time_green + time_amber) */
-    if (isButtonPressed(3U) != 0U) {
+    /* BTN_4 short tap (< 1 s): decrement (-1 s); wrap TIME_MIN_S -> TIME_MAX_S */
+    if (isButtonShortReleased(3U) != 0U) {
+        uint8_t *val = active_tmp_ptr();
+        *val = (*val <= TIME_MIN_S) ? TIME_MAX_S : (uint8_t)(*val - 1U);
+        showing_msg = 0U;
+        stopTimer(TIMER_LCD);
+        tuning_draw();
+        return;
+    }
+
+    /* BTN_4 held >= 1 s: confirm & validate (time_red == time_green + time_amber).
+     * Repeat events while still held are ignored (one save per hold). */
+    if (isButtonHeld(3U) == 0U) {
+        confirm_latched = 0U;
+    }
+    if ((isButtonLongPressed(3U) != 0U) && (confirm_latched == 0U)) {
+        confirm_latched = 1U;
         lcd_set_cursor(0U, 0U);
         if (is_valid_config() != 0U) {
             time_red_s   = tmp_red_s;

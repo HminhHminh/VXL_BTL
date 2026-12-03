@@ -71,5 +71,7 @@ VXL_BTL/
   - In `MANUAL`: Advance to the next safe traffic phase (passes through 2 s Amber before switching Green to the other road; rapid presses during Amber are ignored).
   - In `TUNING`: Cycle light duration to edit (`RED` → `GRN` → `AMB`).
 - **`BTN_3` (`PC7`):** In `TUNING`, increment the selected duration (`+1 s`, wraps `99` → `1`; hold ≥ 1 s for 200 ms fast repeat).
-- **`BTN_4` (`PB6`):** In `TUNING`, confirm & validate (`time_red == time_green + time_amber`). Displays `TUN SAVED!` for 1.5 s if valid, or `ERR: R!=G+A` if invalid (keeps previous durations).
+- **`BTN_4` (`PB6`):** In `TUNING`:
+  - Short tap (released before 1 s): decrement the selected duration (`-1 s`, wraps `1` → `99`).
+  - Hold ≥ 1 s: confirm & validate (`time_red == time_green + time_amber`). Displays `TUN SAVED!` for 1.5 s if valid, or `ERR: R!=G+A` if invalid (keeps previous durations). Saves once per hold.
 

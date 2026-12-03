@@ -21,7 +21,7 @@
         <mxCell id="m4-s3" value="TUNE_AMBER&#xa;Both Roads Blink AMBER (2 Hz)&#xa;LCD=&quot;TUN AMB:xxs&quot;" style="rounded=1;absoluteArcSize=1;arcSize=10;html=1;whiteSpace=wrap;strokeWidth=2;fillColor=#FEF9C3;strokeColor=#CA8A04;fontSize=12;" vertex="1" parent="m4-group">
           <mxGeometry x="280" y="450" width="220" height="60" as="geometry" />
         </mxCell>
-        <mxCell id="m4-note" value="Actions in any TUNE_* state:&#xa;• TIMER_BLINK (250 ms): toggle both roads AMBER / OFF (2 Hz)&#xa;• BTN_3 (short press or long-press 200 ms repeat): increment active tmp_* (+1 s, wrap 99 -&gt; 1)&#xa;• BTN_4 (Confirm): validate 1..99 and tmp_red_s == tmp_green_s + tmp_amber_s&#xa;   - Valid: commit time_* = tmp_*, show &quot;TUN SAVED!&quot; for 1.5 s (TIMER_LCD)&#xa;   - Invalid: keep previous time_*, show &quot;ERR: R!=G+A&quot; for 1.5 s (TIMER_LCD)&#xa;• BTN_1 (Exit): stop timers, discard unsaved tmp_* -&gt; g_mode = MODE_AUTO" style="shape=note;whiteSpace=wrap;html=1;backgroundOutline=1;fillColor=#F8FAFC;strokeColor=#475569;fontSize=12;align=left;spacingLeft=8;" vertex="1" parent="m4-group">
+        <mxCell id="m4-note" value="Actions in any TUNE_* state:&#xa;• TIMER_BLINK (250 ms): toggle both roads AMBER / OFF (2 Hz)&#xa;• BTN_3 (short press or long-press 200 ms repeat): increment active tmp_* (+1 s, wrap 99 -&gt; 1)&#xa;• BTN_4 short tap (released &lt; 1 s): decrement active tmp_* (-1 s, wrap 1 -&gt; 99)&#xa;• BTN_4 hold &gt;= 1 s (Confirm, once per hold): validate 1..99 and tmp_red_s == tmp_green_s + tmp_amber_s&#xa;   - Valid: commit time_* = tmp_*, show &quot;TUN SAVED!&quot; for 1.5 s (TIMER_LCD)&#xa;   - Invalid: keep previous time_*, show &quot;ERR: R!=G+A&quot; for 1.5 s (TIMER_LCD)&#xa;• BTN_1 (Exit): stop timers, discard unsaved tmp_* -&gt; g_mode = MODE_AUTO" style="shape=note;whiteSpace=wrap;html=1;backgroundOutline=1;fillColor=#F8FAFC;strokeColor=#475569;fontSize=12;align=left;spacingLeft=8;" vertex="1" parent="m4-group">
           <mxGeometry x="620" y="130" width="440" height="150" as="geometry" />
         </mxCell>
         <mxCell id="m4-e0" value="tmp_* = time_*, setTimer(TIMER_BLINK, 250 ms)" style="edgeStyle=orthogonalEdgeStyle;rounded=1;endArrow=classic;strokeWidth=2;strokeColor=#000000;html=1;fontSize=12;labelBackgroundColor=#f0f0f0;" edge="1" parent="m4-group" source="m4-start" target="m4-s1">
@@ -41,7 +41,7 @@
             </Array>
           </mxGeometry>
         </mxCell>
-        <mxCell id="m4-r1" value="BTN_3 / +1s (1..99)" style="edgeStyle=orthogonalEdgeStyle;rounded=1;endArrow=classic;strokeWidth=2;strokeColor=#000000;html=1;fontSize=12;labelBackgroundColor=#f0f0f0;" edge="1" parent="m4-group" source="m4-s1" target="m4-s1">
+        <mxCell id="m4-r1" value="BTN_3 / +1s, BTN_4 tap / -1s (1..99)" style="edgeStyle=orthogonalEdgeStyle;rounded=1;endArrow=classic;strokeWidth=2;strokeColor=#000000;html=1;fontSize=12;labelBackgroundColor=#f0f0f0;" edge="1" parent="m4-group" source="m4-s1" target="m4-s1">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
               <mxPoint x="210" y="145" />
@@ -49,7 +49,7 @@
             </Array>
           </mxGeometry>
         </mxCell>
-        <mxCell id="m4-r2" value="BTN_3 / +1s (1..99)" style="edgeStyle=orthogonalEdgeStyle;rounded=1;endArrow=classic;strokeWidth=2;strokeColor=#000000;html=1;fontSize=12;labelBackgroundColor=#f0f0f0;" edge="1" parent="m4-group" source="m4-s2" target="m4-s2">
+        <mxCell id="m4-r2" value="BTN_3 / +1s, BTN_4 tap / -1s (1..99)" style="edgeStyle=orthogonalEdgeStyle;rounded=1;endArrow=classic;strokeWidth=2;strokeColor=#000000;html=1;fontSize=12;labelBackgroundColor=#f0f0f0;" edge="1" parent="m4-group" source="m4-s2" target="m4-s2">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
               <mxPoint x="210" y="305" />
@@ -57,7 +57,7 @@
             </Array>
           </mxGeometry>
         </mxCell>
-        <mxCell id="m4-r3" value="BTN_3 / +1s (1..99)" style="edgeStyle=orthogonalEdgeStyle;rounded=1;endArrow=classic;strokeWidth=2;strokeColor=#000000;html=1;fontSize=12;labelBackgroundColor=#f0f0f0;" edge="1" parent="m4-group" source="m4-s3" target="m4-s3">
+        <mxCell id="m4-r3" value="BTN_3 / +1s, BTN_4 tap / -1s (1..99)" style="edgeStyle=orthogonalEdgeStyle;rounded=1;endArrow=classic;strokeWidth=2;strokeColor=#000000;html=1;fontSize=12;labelBackgroundColor=#f0f0f0;" edge="1" parent="m4-group" source="m4-s3" target="m4-s3">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
               <mxPoint x="210" y="465" />
