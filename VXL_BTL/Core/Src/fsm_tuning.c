@@ -13,7 +13,7 @@
 #include "traffic_light.h"
 #include "lcd.h"
 
-#define TUNE_BLINK_MS     250U  /* 2 Hz amber blink in tuning mode */
+#define TUNE_BLINK_MS     250U  /* 2 Hz blink of the selected colour in tuning mode */
 #define TUNE_FEEDBACK_MS  1500U
 
 /* Private state -------------------------------------------------------------*/
@@ -69,14 +69,31 @@ static void tuning_enter(void)
 
     button_clear_events();
 
-    /* Pass through RED+RED first so no GREEN+AMBER pair is ever visible
-     * between the per-road writes when entering blink mode. */
+    /* Selected colour starts as RED: both roads RED, written as a safe pair. */
     (void)traffic_set_pair(LIGHT_RED, LIGHT_RED);
-    traffic_set(TRAFFIC_ROAD_1, LIGHT_AMBER);
-    traffic_set(TRAFFIC_ROAD_2, LIGHT_AMBER);
     setTimer(TIMER_BLINK, TUNE_BLINK_MS);
     stopTimer(TIMER_LCD);
     tuning_draw();
+}
+
+/* Colour of the duration being edited: RED, GREEN or AMBER. */
+static TrafficColor_t selected_color(void)
+{
+    switch (state) {
+        case TUNE_GREEN: return LIGHT_GREEN;
+        case TUNE_AMBER: return LIGHT_AMBER;
+        case TUNE_RED:
+        default:         return LIGHT_RED;
+    }
+}
+
+/* Drive both roads with the selected colour (blink_on) or OFF.
+ * Maintenance display only: both roads show the same colour on purpose. */
+static void tuning_show_lights(void)
+{
+    TrafficColor_t c = (blink_on != 0U) ? selected_color() : LIGHT_OFF;
+    traffic_set(TRAFFIC_ROAD_1, c);
+    traffic_set(TRAFFIC_ROAD_2, c);
 }
 
 static void tuning_blink_update(void)
@@ -84,8 +101,7 @@ static void tuning_blink_update(void)
     if (isTimerExpired(TIMER_BLINK) != 0U) {
         setTimer(TIMER_BLINK, TUNE_BLINK_MS);
         blink_on = (blink_on == 0U) ? 1U : 0U;
-        traffic_set(TRAFFIC_ROAD_1, (blink_on != 0U) ? LIGHT_AMBER : LIGHT_OFF);
-        traffic_set(TRAFFIC_ROAD_2, (blink_on != 0U) ? LIGHT_AMBER : LIGHT_OFF);
+        tuning_show_lights();
     }
 }
 
@@ -161,6 +177,10 @@ void fsm_tuning_run(void)
         } else {
             state = TUNE_RED;
         }
+        /* Show the newly selected colour at once and restart the blink phase. */
+        blink_on = 1U;
+        setTimer(TIMER_BLINK, TUNE_BLINK_MS);
+        tuning_show_lights();
         showing_msg = 0U;
         stopTimer(TIMER_LCD);
         tuning_draw();

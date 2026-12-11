@@ -66,7 +66,7 @@ VXL_BTL/
 ## Operation Guide
 - **`BTN_1` (`PA8`):** Switch operating mode (`AUTO` → `MANUAL` → `TUNING` → `AUTO`).
   - Switching `AUTO` → `MANUAL` preserves traffic safety (if a road is currently `AMBER`, Manual mode completes the 2 s Amber clearance before turning Red).
-  - Entering `TUNING` blinks `AMBER` at 2 Hz on both roads (`250 ms` toggle).
+  - In `TUNING`, both roads blink the colour being edited at 2 Hz (`250 ms` toggle): `RED` on entry, then `GREEN` / `AMBER` as `BTN_2` selects them.
 - **`BTN_2` (`PA9`):**
   - In `MANUAL`: Advance to the next safe traffic phase (passes through 2 s Amber before switching Green to the other road; rapid presses during Amber are ignored).
   - In `TUNING`: Cycle light duration to edit (`RED` → `GRN` → `AMB`).
