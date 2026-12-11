@@ -13,8 +13,6 @@
 #include "traffic_light.h"
 #include "lcd.h"
 
-#define MANUAL_AMBER_MS 2000U
-
 /* Private state -------------------------------------------------------------*/
 static ManualState_t state     = MAN_INIT;
 static SystemMode_t  last_mode = MODE_AUTO;
@@ -52,38 +50,34 @@ static void manual_enter(ManualState_t s)
             state = MAN_RED1_GREEN2;
             c1    = LIGHT_RED;
             c2    = LIGHT_GREEN;
-            stopTimer(TIMER_TRAFFIC);
             break;
 
         case MAN_RED1_AMBER2:
             state = MAN_RED1_AMBER2;
             c1    = LIGHT_RED;
             c2    = LIGHT_AMBER;
-            setTimer(TIMER_TRAFFIC, MANUAL_AMBER_MS);
             break;
 
         case MAN_GREEN1_RED2:
             state = MAN_GREEN1_RED2;
             c1    = LIGHT_GREEN;
             c2    = LIGHT_RED;
-            stopTimer(TIMER_TRAFFIC);
             break;
 
         case MAN_AMBER1_RED2:
             state = MAN_AMBER1_RED2;
             c1    = LIGHT_AMBER;
             c2    = LIGHT_RED;
-            setTimer(TIMER_TRAFFIC, MANUAL_AMBER_MS);
             break;
 
         default:
             state = MAN_RED1_GREEN2;
             c1    = LIGHT_RED;
             c2    = LIGHT_GREEN;
-            stopTimer(TIMER_TRAFFIC);
             break;
     }
 
+    stopTimer(TIMER_TRAFFIC);
     (void)traffic_set_pair(c1, c2);
     manual_draw();
 }
@@ -136,37 +130,25 @@ void fsm_manual_run(void)
         return;
     }
 
-    switch (state) {
-        case MAN_RED1_GREEN2:
-            if (isButtonPressed(1U) != 0U) {
+    if (isButtonPressed(1U) != 0U) {
+        switch (state) {
+            case MAN_RED1_GREEN2:
                 manual_enter(MAN_RED1_AMBER2);
-            }
-            break;
+                break;
 
-        case MAN_RED1_AMBER2:
-            /* Consume BTN_2 presses during amber so rapid clicks do not queue */
-            (void)isButtonPressed(1U);
-            if (isTimerExpired(TIMER_TRAFFIC) != 0U) {
+            case MAN_RED1_AMBER2:
                 manual_enter(MAN_GREEN1_RED2);
-            }
-            break;
+                break;
 
-        case MAN_GREEN1_RED2:
-            if (isButtonPressed(1U) != 0U) {
+            case MAN_GREEN1_RED2:
                 manual_enter(MAN_AMBER1_RED2);
-            }
-            break;
+                break;
 
-        case MAN_AMBER1_RED2:
-            (void)isButtonPressed(1U);
-            if (isTimerExpired(TIMER_TRAFFIC) != 0U) {
+            case MAN_AMBER1_RED2:
+            default:
                 manual_enter(MAN_RED1_GREEN2);
-            }
-            break;
-
-        default:
-            manual_enter(MAN_RED1_GREEN2);
-            break;
+                break;
+        }
     }
 }
 
