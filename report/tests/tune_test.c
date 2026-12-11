@@ -29,6 +29,14 @@ int main(void) {
   fsm_automatic_init(); fsm_manual_init(); fsm_tuning_init();
   run(5); tap(0); tap(0); assert(g_mode == MODE_TUNING);           /* AUTO -> MANUAL -> TUNING */
   printf("enter   : [%s]\n", row0); assert(strncmp(row0, "TUN RED:05s", 11) == 0);
+  /* lights blink in the selected colour: RED -> GREEN -> AMBER -> RED */
+  assert(traffic_get(TRAFFIC_ROAD_1) == LIGHT_RED && traffic_get(TRAFFIC_ROAD_2) == LIGHT_RED);
+  tap(1); assert(traffic_get(TRAFFIC_ROAD_1) == LIGHT_GREEN && traffic_get(TRAFFIC_ROAD_2) == LIGHT_GREEN);
+  run(25); assert(traffic_get(TRAFFIC_ROAD_1) == LIGHT_OFF);      /* blink off phase */
+  run(25); assert(traffic_get(TRAFFIC_ROAD_1) == LIGHT_GREEN);    /* blink on phase  */
+  tap(1); assert(traffic_get(TRAFFIC_ROAD_1) == LIGHT_AMBER && traffic_get(TRAFFIC_ROAD_2) == LIGHT_AMBER);
+  tap(1); assert(traffic_get(TRAFFIC_ROAD_1) == LIGHT_RED);
+  printf("blink   : selected colour OK\n");
   tap(3); printf("tap B4  : [%s]\n", row0); assert(strncmp(row0, "TUN RED:04s", 11) == 0);
   /* RED 4 with G3 A2 is invalid -> hold B4 shows ERR and keeps 5 */
   hold(3, 150); printf("hold B4 : [%s]\n", row0); assert(strncmp(row0, "ERR", 3) == 0); assert(time_red_s == 5);
